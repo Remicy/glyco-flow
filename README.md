@@ -1,1 +1,173 @@
-# glyco-flow
+# 糖原監視器
+
+手機優先的單人網頁。用飲食和運動紀錄，估算肝糖、上半身肌糖、下半身肌糖還剩多少。介面是繁體中文，時間一律用台北時間（Asia/Taipei，UTC+8，沒有日光節約）。
+
+模擬在瀏覽器裡重算，沒有背景排程。每次打開首頁，從最早一筆紀錄走到現在。
+
+## 本地執行
+
+```bash
+npm install
+npm run dev
+```
+
+開發時若沒有 `DATABASE_URL`，資料會寫進 `.data/glyco.json`（已在 `.gitignore`）。第一次進來的密碼是 `1106`，登入後可以在設定裡改。
+
+```bash
+npm run build
+npm start
+```
+
+部署到 Vercel 時，框架選 Next.js 即可。正式環境請設定下面的環境變數；Vercel 的檔案系統不能當資料庫用。
+
+## 環境變數
+
+| 變數 | 必填 | 說明 |
+| --- | --- | --- |
+| `DATABASE_URL` | 正式環境要 | Neon Postgres 的 **pooled** 連線字串（主機名稱裡通常有 `-pooler`）。第一次有人打到 API 時，會自動建立 `glyco_` 開頭的資料表。沒有這個變數時，改用本機 `.data/glyco.json`。 |
+| `MEAL_API_KEY` | 助手 API 要 | `/api/meals` 的 Bearer 權杖。沒設定時，Bearer 一律失敗；網站本身仍可用密碼登入。 |
+
+同一個 Neon 資料庫可以跟別的應用共用。這個應用只會建立、讀寫這些表：
+
+- `glyco_settings`：體重、骨骼肌、分配比例、係數、密碼雜湊
+- `glyco_meals`：飲食
+- `glyco_exercises`：運動
+- `glyco_sessions`：登入工作階段（只存權杖的雜湊）
+
+密碼用 scrypt 加鹽。登入後是 HttpOnly cookie `glyco_session`，30 天。改密碼會清掉所有工作階段。
+
+## 頁面
+
+- `/` 兩個水位球（肝糖、肌糖）、一句建議、登記飲食、登記運動、可編輯可刪除的紀錄。
+- `/login` 單一組共用密碼。
+- `/settings` 體重、骨骼肌量、上下半身肌糖比例（預設 40% / 60%）、改密碼，以及收合的「進階」係數。
+
+紀錄還不夠時，球裡顯示「資料不足」。條件是：最早一筆要比現在早超過 24 小時，而且在那一筆**之後**至少還有 2 餐。起始水位是肝糖 70%、兩邊肌糖 100%。肝糖上限 90 g；肌糖上限是骨骼肌公斤數 × 15 g，再照比例分成上下半身。球上的肌糖是兩邊加總。
+
+預設體重 70 kg、骨骼肌 30 kg。還沒按過儲存時，首頁會提醒你去改。
+
+## 模擬怎麼走
+
+全部在 `lib/sim.ts`，純函式，不寫回資料庫。
+
+1. 把係數和預設值合併，算出三個池子的上限。
+2. 從最早一筆開始，肝糖 `startLiver`、兩邊肌糖 `startMuscle`。若那一刻正好有重訓，先扣。
+3. 之後每 5 分鐘一步（進階裡的步長）。若這一步中間有重訓，會在那個時間點切開，先積分到當下，再扣肌糖，再繼續。
+4. 一步裡面的連續變化：
+   - 碳水在吸收窗內平均進來。脂肪 ≥ 10 g 時窗是 4 小時，否則 3 小時。休息時 20% 進肝、15% 進肌肉；重訓後 48 小時內，進肌肉的比例改成 50%，進肝仍是 20%。多出來的視為燒掉，不記。
+   - 碳水低於 20 g 時，蛋白質以每克 0.17 g 葡萄糖進肝，拉成 8 小時。脂肪本身不進糖原，只影響吸收窗。
+   - 肝每小時最多收 7 g；肌肉每小時最多收體重 × 1.2 g。肌肉的量照「還差多少才滿」分給上下半身。超過上限或吸收速率的部分直接丟掉。
+   - 餐還在吸收（碳水窗，若蛋白質有在轉就延長到較晚的那個）時，肝不走空腹消耗。吸收結束後，肝每小時掉體重 × 0.042 g，滿 22 小時改成 × 0.017，滿 46 小時後大約是 0。肌肉休息時不掉。
+   - NEAT：肝每小時 −1 g，照時長攤開。
+   - 其他有氧照 Zone，肝／肌（g/h）：Zone 1 為 1/0、Zone 2 為 8/11、Zone 3 為 17/36、Zone 4 為 20/61、Zone 5 為 22/79。肌肉的消耗照上下半身比例分。任何池子都不會低於 0。
+5. 重訓在當下記錄的時間點，對該池現有肌糖打折：力竭是 `組數 × 6% + 6%`，否則 `組數 × 3%`。0 組就是 0，即使勾了力竭。單池單次最多掉 50%。全身動作由你自己記在下半身。
+
+建議句依序只顯示第一條符合的：重訓後 48 小時且肌糖 < 80%、肝糖 < 30%、肝糖 30–50%、肝糖和肌糖都 > 90%、否則水位正常。進階裡可以改這些門檻和係數。係數改完會用新數字把整段歷史重算一遍。
+
+## 餐點 API
+
+給助手用。標頭：
+
+```
+Authorization: Bearer <MEAL_API_KEY>
+Content-Type: application/json
+```
+
+網站登入後的 cookie 也可以打同一組網址；若請求帶了 `Authorization`，就只認 Bearer，不會再退回 cookie。
+
+時間用 ISO 8601。可以帶時區，例如台北中午：`2026-12-01T12:30:00+08:00`。省略 `time` 就是伺服器的現在。不能登記未來（允許約 2 分鐘的時鐘誤差）。回應裡的 `time` 是 UTC。
+
+### 新增
+
+```bash
+curl -s -X POST "$BASE/api/meals" \
+  -H "Authorization: Bearer $MEAL_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"protein":30,"fat":12,"carbs":80,"time":"2026-12-01T12:30:00+08:00","note":"午餐"}'
+```
+
+`201`：
+
+```json
+{
+  "id": "8f1c2c4e-1b2a-4e3d-9a10-6b7c8d9e0f11",
+  "protein": 30,
+  "fat": 12,
+  "carbs": 80,
+  "time": "2026-12-01T04:30:00.000Z",
+  "note": "午餐"
+}
+```
+
+| 欄位 | 型別 | 說明 |
+| --- | --- | --- |
+| `protein` `fat` `carbs` | number | 公克，0 到 5000 |
+| `time` | string，可省略 | ISO 8601 |
+| `note` | string，可省略 | 最多 500 字，空白會存成 `null` |
+
+### 列出
+
+沒有 `since` 就是全部，新的在前。`since` 含那個時間點。
+
+```bash
+curl -s "$BASE/api/meals?since=2026-12-01T00:00:00%2B08:00" \
+  -H "Authorization: Bearer $MEAL_API_KEY"
+```
+
+`200`：`{ "meals": [ /* 與上面同一種物件 */ ] }`
+
+### 刪除
+
+```bash
+curl -s -X DELETE "$BASE/api/meals/MEAL_ID" \
+  -H "Authorization: Bearer $MEAL_API_KEY"
+```
+
+`200`：`{ "ok": true }`。找不到是 `404`。
+
+### 修改
+
+跟新增同一組欄位，但 `time` 必填。網站上的「編輯」用這個。
+
+```bash
+curl -s -X PATCH "$BASE/api/meals/MEAL_ID" \
+  -H "Authorization: Bearer $MEAL_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"protein":28,"fat":12,"carbs":75,"time":"2026-12-01T12:30:00+08:00","note":"午餐"}'
+```
+
+### 錯誤
+
+一律是 JSON：`{ "error": "<code>", "detail": "<繁體中文說明>" }`
+
+| HTTP | `error` | 何時 |
+| --- | --- | --- |
+| 400 | `invalid_body` | JSON 或欄位不對 |
+| 400 | `future_time` | 時間在未來 |
+| 401 | `unauthorized` | 沒有或錯誤的 Bearer；cookie 路徑則是未登入 |
+| 404 | `not_found` | 沒有這筆 id |
+| 500 | `server_error` | 資料庫或伺服器錯誤 |
+
+運動紀錄沒有 Bearer API，只有登入後的網站會打 `/api/exercises`。
+
+## 圖示
+
+`app/icon.svg` 與 `app/apple-icon.png` 的錶盤圖形來自 [Lucide](https://lucide.dev) 的 `gauge`（ISC）。
+
+```
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+```

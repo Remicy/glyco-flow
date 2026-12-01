@@ -1,0 +1,285 @@
+import { COEFFICIENT_FIELDS, coefficientKeys, defaultSettings } from "../lib/defaults"
+import { pickSuggestion, simulate, SUGGEST, type SimResult } from "../lib/sim"
+import { fromTaipeiInput, toTaipeiInput } from "../lib/time"
+import type { Exercise, Meal, PublicSettings } from "../lib/types"
+
+const T0 = Date.UTC(2026, 0, 1)
+const H = 3_600_000
+
+function near(actual: number, expected: number, eps: number, label: string) {
+  if (!(Math.abs(actual - expected) <= eps)) {
+    throw new Error(`${label}: expected ${expected}, got ${actual}`)
+  }
+}
+
+function assert(cond: boolean, label: string) {
+  if (!cond) throw new Error(label)
+}
+
+let seq = 0
+function meal(at: number, partial: Partial<Meal> = {}): Meal {
+  seq += 1
+  return {
+    id: partial.id ?? `m${seq}`,
+    protein: partial.protein ?? 0,
+    fat: partial.fat ?? 0,
+    carbs: partial.carbs ?? 0,
+    note: partial.note ?? null,
+    time: new Date(at).toISOString(),
+  }
+}
+
+function ex(at: number, partial: Partial<Exercise> & Pick<Exercise, "kind">): Exercise {
+  seq += 1
+  return {
+    id: partial.id ?? `e${seq}`,
+    kind: partial.kind,
+    time: new Date(at).toISOString(),
+    upperSets: partial.upperSets ?? 0,
+    upperFailure: partial.upperFailure ?? false,
+    lowerSets: partial.lowerSets ?? 0,
+    lowerFailure: partial.lowerFailure ?? false,
+    durationMin: partial.durationMin ?? 0,
+    zone: partial.zone ?? null,
+  }
+}
+
+function settings(partial: Partial<PublicSettings> = {}): PublicSettings {
+  const base = defaultSettings()
+  return { ...base, ...partial, coefficients: partial.coefficients ?? base.coefficients }
+}
+
+function run(partial: {
+  meals?: Meal[]
+  exercises?: Exercise[]
+  settings?: PublicSettings
+  now: number
+  force?: boolean
+}): SimResult {
+  return simulate({
+    meals: partial.meals ?? [],
+    exercises: partial.exercises ?? [],
+    settings: partial.settings ?? settings(),
+    now: partial.now,
+    force: partial.force,
+  })
+}
+
+function checkFields() {
+  const have = new Set(COEFFICIENT_FIELDS.map((field) => field.key))
+  const keys = coefficientKeys()
+  for (const key of keys) {
+    if (!have.has(key)) throw new Error(`missing coefficient field ${key}`)
+  }
+  assert(have.size === keys.length, "coefficient field count")
+}
+
+function checkTime() {
+  const noon = fromTaipeiInput("2026-12-01T12:30")
+  assert(noon === "2026-12-01T04:30:00.000Z", "taipei noon")
+  assert(toTaipeiInput(new Date(noon!)) === "2026-12-01T12:30", "round trip noon")
+  const midnight = fromTaipeiInput("2026-12-01T00:00")
+  assert(midnight === "2026-11-30T16:00:00.000Z", "taipei midnight")
+  assert(toTaipeiInput(new Date(midnight!)) === "2026-12-01T00:00", "round trip midnight")
+}
+
+function checkReadiness() {
+  assert(!run({ now: T0 + 48 * H }).ready, "empty")
+  assert(!run({ meals: [meal(T0)], now: T0 + 25 * H }).ready, "no meal after earliest")
+  assert(
+    !run({ meals: [meal(T0), meal(T0 + H)], now: T0 + 25 * H }).ready,
+    "only one meal after earliest",
+  )
+  const ready = run({ meals: [meal(T0), meal(T0 + H), meal(T0 + 2 * H)], now: T0 + 25 * H })
+  assert(ready.ready, "two meals after earliest and 25h")
+  assert(
+    !run({ meals: [meal(T0), meal(T0 + H), meal(T0 + 2 * H)], now: T0 + 24 * H }).ready,
+    "exactly 24h is not enough",
+  )
+  assert(
+    run({ meals: [meal(T0), meal(T0 + H), meal(T0 + 2 * H)], now: T0 + 24 * H + 1 }).ready,
+    "just over 24h",
+  )
+  assert(
+    run({
+      exercises: [ex(T0, { kind: "neat", durationMin: 10 })],
+      meals: [meal(T0 + H), meal(T0 + 2 * H)],
+      now: T0 + 25 * H,
+    }).ready,
+    "exercise can be the earliest entry",
+  )
+  const hidden = run({ meals: [meal(T0, { carbs: 90 })], now: T0 + 3 * H })
+  assert(!hidden.ready && hidden.liver === 0, "short history stays hidden")
+  const forced = run({ meals: [meal(T0, { carbs: 90 })], now: T0 + 3 * H, force: true })
+  near(forced.liver, 81, 1e-3, "forced 90g carbs into liver")
+  near(forced.muscle, forced.muscleMax, 1e-6, "full muscle drops uptake")
+}
+
+function checkInstant() {
+  const none = run({
+    exercises: [ex(T0, { kind: "strength", upperSets: 0, upperFailure: true, lowerSets: 0, lowerFailure: true })],
+    now: T0,
+    force: true,
+  })
+  near(none.upper, none.upperMax, 1e-6, "zero sets ignore failure")
+  near(none.lower, none.lowerMax, 1e-6, "zero sets ignore failure lower")
+
+  const capped = run({
+    exercises: [ex(T0, { kind: "strength", upperSets: 20 })],
+    now: T0,
+    force: true,
+  })
+  near(capped.upper, capped.upperMax * 0.5, 1e-6, "loss cap 50%")
+
+  const fail = run({
+    exercises: [ex(T0, { kind: "strength", upperSets: 10, upperFailure: true })],
+    now: T0,
+    force: true,
+  })
+  near(fail.upper, fail.upperMax * 0.5, 1e-6, "failure formula caps at 50%")
+
+  const normal = run({
+    exercises: [ex(T0, { kind: "strength", upperSets: 4 })],
+    now: T0,
+    force: true,
+  })
+  near(normal.upper, normal.upperMax * 0.88, 1e-6, "4 sets without failure")
+
+  const atNow = run({
+    meals: [meal(T0)],
+    exercises: [ex(T0 + H, { kind: "strength", upperSets: 10, upperFailure: true })],
+    now: T0 + H,
+    force: true,
+  })
+  near(atNow.upper, atNow.upperMax * 0.5, 1e-6, "strength at exactly now")
+}
+
+function checkMeals() {
+  const capped = run({
+    meals: [meal(T0, { carbs: 150 }), meal(T0, { carbs: 150 })],
+    now: T0 + 3 * H,
+    force: true,
+  })
+  near(capped.liver, 84, 1e-3, "two meals share one liver cap")
+
+  const fatty = run({ meals: [meal(T0, { carbs: 80, fat: 10 })], now: T0 + 4 * H, force: true })
+  near(fatty.liver, 79, 1e-3, "fat >= 10 absorbs over 4h")
+
+  const lean = run({ meals: [meal(T0, { carbs: 80, fat: 9 })], now: T0 + 4 * H, force: true })
+  near(lean.liver, 79 - 0.042 * 70, 1e-2, "fat under 10 then one fasting hour")
+
+  const protein = run({ meals: [meal(T0, { protein: 100 })], now: T0 + 8 * H, force: true })
+  near(protein.liver, 80, 1e-2, "protein over 8h and no fasting yet")
+
+  const blocked = run({
+    meals: [meal(T0, { protein: 100, carbs: 20 })],
+    now: T0 + 3 * H,
+    force: true,
+  })
+  near(blocked.liver, 67, 1e-2, "20g carbs blocks protein")
+
+  const both = run({
+    meals: [meal(T0, { protein: 100, carbs: 19 })],
+    now: T0 + 3 * H,
+    force: true,
+  })
+  near(both.liver, 63 + 3.8 + 6.375, 1e-2, "19g carbs still converts protein")
+
+  const open = run({
+    meals: [meal(T0, { carbs: 100 })],
+    exercises: [ex(T0, { kind: "strength", lowerSets: 10, lowerFailure: true })],
+    now: T0 + 3 * H,
+    force: true,
+  })
+  near(open.liver, 83, 1e-2, "trained liver share stays 20%")
+  near(open.upper, open.upperMax, 1e-3, "full upper pool gets nothing")
+  near(open.lower, open.lowerMax * 0.5 + 50, 1e-2, "open lower pool receives 50g")
+}
+
+function checkActivity() {
+  const neat = run({
+    exercises: [ex(T0, { kind: "neat", durationMin: 90 })],
+    now: T0 + 1.5 * H,
+    force: true,
+  })
+  near(neat.liver, 61.5, 1e-3, "NEAT liver")
+  near(neat.muscle, neat.muscleMax, 1e-6, "NEAT ignores muscle")
+
+  const zone = run({
+    exercises: [ex(T0, { kind: "other", durationMin: 120, zone: 2 })],
+    meals: [meal(T0 + 2 * H, { carbs: 100 })],
+    now: T0 + 5 * H,
+    force: true,
+  })
+  near(zone.liver, 67, 1e-2, "zone 2 then untrained meal liver")
+  near(zone.upper, zone.upperMax - 8.8 + 6, 1e-2, "zone 2 muscle split then refill")
+  near(zone.lower, zone.lowerMax - 13.2 + 9, 1e-2, "zone 2 lower split then refill")
+
+  const empty = run({
+    exercises: [ex(T0, { kind: "other", durationMin: 600, zone: 5 })],
+    now: T0 + 10 * H,
+    force: true,
+  })
+  near(empty.liver, 0, 1e-6, "zone 5 liver floor")
+  near(empty.upper, 0, 1e-6, "zone 5 upper floor")
+  near(empty.lower, 0, 1e-6, "zone 5 lower floor")
+}
+
+function checkFastAndFull() {
+  const light = settings({ bodyWeightKg: 10 })
+  const fast = run({ meals: [meal(T0)], settings: light, now: T0 + 49 * H, force: true })
+  near(fast.liver, 49.68, 1e-2, "22h then 24h fasting")
+  const later = run({ meals: [meal(T0)], settings: light, now: T0 + 54 * H, force: true })
+  near(later.liver, fast.liver, 1e-6, "no depletion after 46h")
+
+  const meals: Meal[] = []
+  for (let hour = 0; hour <= 24; hour += 3) meals.push(meal(T0 + hour * H, { carbs: 500 }))
+  const full = run({ meals, now: T0 + 25 * H })
+  assert(full.ready, "fed history is ready")
+  near(full.liver, full.liverMax, 1e-3, "continuous meals fill the liver")
+  near(full.muscle, full.muscleMax, 1e-6, "muscle stays full without training")
+  assert(full.suggestion.code === "full", "full suggestion")
+  assert(full.suggestion.text === SUGGEST.full, "full copy")
+}
+
+function checkSuggestions() {
+  const c = defaultSettings().coefficients
+  const base = { liverMax: 90, muscleMax: 450, now: 100, coefficients: c, exercises: [] as { kind: string; at: number }[] }
+  const recent = [{ kind: "strength", at: 100 - H }]
+  assert(pickSuggestion({ ...base, liver: 10, muscle: 300, exercises: recent }).code === "train", "train first")
+  assert(pickSuggestion({ ...base, liver: 10, muscle: 360, exercises: recent }).code === "liverLow", "80% muscle skips train")
+  assert(pickSuggestion({ ...base, liver: 26.9, muscle: 450 }).code === "liverLow", "under 30")
+  assert(pickSuggestion({ ...base, liver: 27, muscle: 450 }).code === "liverMid", "exactly 30")
+  assert(pickSuggestion({ ...base, liver: 45, muscle: 450 }).code === "liverMid", "exactly 50")
+  assert(pickSuggestion({ ...base, liver: 45.1, muscle: 300 }).code === "ok", "above mid")
+  assert(pickSuggestion({ ...base, liver: 81, muscle: 405 }).code === "ok", "exactly 90 is not full")
+  assert(pickSuggestion({ ...base, liver: 81.1, muscle: 405.1 }).code === "full", "above 90")
+  assert(
+    pickSuggestion({ ...base, liver: 10, muscle: 100, exercises: [{ kind: "strength", at: 100 - 48 * H }] }).code === "train",
+    "exactly 48h still counts",
+  )
+  assert(
+    pickSuggestion({ ...base, liver: 10, muscle: 100, exercises: [{ kind: "strength", at: 100 - 48 * H - 1 }] }).code === "liverLow",
+    "just past 48h",
+  )
+  assert(pickSuggestion({ ...base, liver: 70, muscle: 400 }).text === SUGGEST.ok, "steady copy")
+}
+
+function checkIntegratedAdvice() {
+  const result = run({ meals: [meal(T0), meal(T0 + H), meal(T0 + 2 * H)], now: T0 + 25 * H })
+  assert(result.ready, "advice history ready")
+  near(result.liver, 63 - 0.042 * 70 * 20, 1e-2, "20h fast after three meals")
+  assert(result.suggestion.code === "liverLow", "low liver advice")
+  assert(result.suggestion.text === SUGGEST.liverLow, "low liver copy")
+}
+
+checkFields()
+checkTime()
+checkReadiness()
+checkInstant()
+checkMeals()
+checkActivity()
+checkFastAndFull()
+checkSuggestions()
+checkIntegratedAdvice()
+console.log("sim checks passed")
