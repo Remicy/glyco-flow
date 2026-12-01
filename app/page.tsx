@@ -22,11 +22,6 @@ function pretty(n: number): string {
   return String(rounded)
 }
 
-function pct(current: number, max: number): number {
-  if (max <= 0) return 0
-  return Math.round((current / max) * 100)
-}
-
 function rowsOf(meals: Meal[], exercises: Exercise[]): Row[] {
   const rows: Row[] = []
   for (const meal of meals) {
@@ -187,11 +182,6 @@ export default function HomePage() {
                 max={sim.muscleMax}
               />
             </div>
-            {sim.ready && sim.muscleMax > 0 && (
-              <p className="pools">
-                上半身 {pct(sim.upper, sim.upperMax)}% · 下半身 {pct(sim.lower, sim.lowerMax)}%
-              </p>
-            )}
             <p className="hint" data-code={sim.suggestion.code} aria-live="polite">
               {sim.suggestion.text}
             </p>
