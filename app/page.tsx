@@ -183,7 +183,8 @@ export default function HomePage() {
               />
             </div>
             <p className="hint" data-code={sim.suggestion.code} aria-live="polite">
-              {sim.suggestion.text}
+              <span className="hint-lamp" aria-hidden="true" />
+              <span className="hint-copy">{sim.suggestion.text}</span>
             </p>
             <div className="actions">
               <button type="button" className="btn meal" onClick={() => setSheet({ type: "meal", initial: null })}>
