@@ -263,10 +263,7 @@ export default function HomePage() {
               </button>
             </div>
             {banner && <p className="form-error">{banner}</p>}
-            <div className="hist-head">
-              <h2>紀錄</h2>
-              {rows.length > 0 && <span>{rows.length}</span>}
-            </div>
+            <div className="records">
             {rows.length === 0 && <p className="empty">還沒有紀錄。先登記一餐，或一次運動。</p>}
             {groups.map((group) => (
               <section key={group.key}>
@@ -356,6 +353,7 @@ export default function HomePage() {
                 })}
               </section>
             ))}
+            </div>
           </>
         )}
       </main>

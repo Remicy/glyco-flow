@@ -346,15 +346,9 @@ a { color: inherit; }
   width: 100%;
 }
 
-.hist-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin: 28px 0 4px;
-}
-
-.hist-head h2 { font-size: 0.95rem; letter-spacing: 0.08em; color: var(--muted); font-weight: 600; }
-.hist-head span { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; }
+.records { margin-top: 28px; }
+.records .empty { padding-top: 4px; }
+.records > section:first-child .day { margin-top: 0; }
 
 .day { margin: 16px 0 0; color: var(--muted); font-size: 13px; font-weight: 600; }
 
