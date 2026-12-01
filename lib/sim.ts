@@ -23,7 +23,7 @@ import type { Coefficients, Exercise, Meal, PublicSettings } from "./types"
 const HOUR = 3_600_000
 
 export const SUGGEST = {
-  train: "訓練後48小時內，趩機補充碳水和蛋白質。",
+  train: "訓練後48小時內，趁機補充碳水和蛋白質。",
   liverLow: "肝糖很低，建議盡快補充優質碳水。",
   liverMid: "肝糖偏低，注意補充優質碳水。",
   full: "糖原滿了，建議活動一下，下餐可以低碳。",

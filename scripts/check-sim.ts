@@ -349,7 +349,7 @@ function checkSuggestions() {
   )
   assert(pickSuggestion({ ...base, liver: 70, muscle: 400 }).text === SUGGEST.ok, "steady copy")
   assert(SUGGEST.ok === "水位正常，營養均衡正常吃飯即可。", "ok wording")
-  assert(SUGGEST.train === "訓練後48小時內，趩機補充碳水和蛋白質。", "train wording")
+  assert(SUGGEST.train === "訓練後48小時內，趁機補充碳水和蛋白質。", "train wording")
   assert(SUGGEST.liverMid === "肝糖偏低，注意補充優質碳水。", "liver mid wording")
   assert(SUGGEST.liverLow === "肝糖很低，建議盡快補充優質碳水。", "liver low wording")
   assert(SUGGEST.full === "糖原滿了，建議活動一下，下餐可以低碳。", "full wording")
