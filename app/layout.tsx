@@ -11,6 +11,11 @@ export const metadata: Metadata = {
     title: "糖原監視器",
     statusBarStyle: "black-translucent",
   },
+  // Next emits mobile-web-app-capable only. iOS still needs the apple- prefix
+  // or a home-screen launch keeps the Safari chrome.
+  other: {
+    "apple-mobile-web-app-capable": "yes",
+  },
 }
 
 export const viewport: Viewport = {

@@ -381,7 +381,7 @@ a { color: inherit; }
   min-height: 100dvh;
   display: grid;
   place-items: center;
-  padding: 24px 18px;
+  padding: calc(24px + env(safe-area-inset-top)) 18px calc(24px + env(safe-area-inset-bottom));
 }
 
 .login-card { width: min(400px, 100%); }
