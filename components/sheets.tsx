@@ -143,7 +143,7 @@ export function EntrySheet({
   }
 
   const title =
-    sheet.type === "meal" ? (sheet.initial ? "修改飲食" : "登記飲食") : sheet.initial ? "修改運動" : "登記運動"
+    sheet.type === "meal" ? (sheet.initial ? "修改飲食" : "記錄飲食") : sheet.initial ? "修改運動" : "記錄運動"
   const accent = sheet.type === "meal" ? "meal" : "train"
 
   return (

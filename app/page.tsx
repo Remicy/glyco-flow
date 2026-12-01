@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { GlycogenBubble } from "@/components/bubbles"
-import { Cog } from "@/components/icons"
+import { Cog, Mark } from "@/components/icons"
 import { EntrySheet, type SheetState } from "@/components/sheets"
 import { ApiError, api } from "@/lib/client"
 import { simulate } from "@/lib/sim"
@@ -131,7 +131,10 @@ export default function HomePage() {
       <header className="top">
         <div className="col head">
           <div className="brand">
-            <h1>糖原監視器</h1>
+            <h1>
+              <Mark />
+              糖原監視器
+            </h1>
             {phase === "ready" && <p className="now">{formatHeader(new Date(now))}</p>}
           </div>
           <Link href="/settings" className="icon-btn" aria-label="設定">
@@ -188,14 +191,14 @@ export default function HomePage() {
             </p>
             <div className="actions">
               <button type="button" className="btn meal" onClick={() => setSheet({ type: "meal", initial: null })}>
-                登記飲食
+                記錄飲食
               </button>
               <button
                 type="button"
                 className="btn train"
                 onClick={() => setSheet({ type: "exercise", initial: null })}
               >
-                登記運動
+                記錄運動
               </button>
             </div>
             {banner && <p className="form-error">{banner}</p>}
