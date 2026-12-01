@@ -375,6 +375,15 @@ a { color: inherit; }
 
 .entry-kind { font-weight: 600; }
 
+.entry.basal { padding: 8px 0; }
+.entry.basal .entry-time,
+.entry.basal .entry-kind {
+  color: #7f8798;
+  font-size: 13px;
+  font-weight: 500;
+}
+.entry.basal .delta { font-size: 11px; }
+
 .entry-kind::before {
   content: "";
   display: inline-block;

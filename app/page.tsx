@@ -15,11 +15,32 @@ type Data = { meals: Meal[]; exercises: Exercise[]; settings: PublicSettings }
 type Row =
   | { key: string; at: number; iso: string; type: "meal"; meal: Meal }
   | { key: string; at: number; iso: string; type: "exercise"; exercise: Exercise }
+  | { key: string; at: number; iso: string; type: "rest"; label: string }
 
 function pretty(n: number): string {
   if (Number.isInteger(n)) return String(n)
   const rounded = Math.round(n * 10) / 10
   return String(rounded)
+}
+
+function withResting(rows: Row[], sim: SimResult | null): Row[] {
+  if (!sim) return rows
+  const extra: Row[] = []
+  for (const hour of sim.effects.resting) {
+    const label = poolChip(hour.liver, sim.liverMax)
+    if (!label) continue
+    extra.push({
+      key: `rest:${hour.at}`,
+      at: hour.at,
+      iso: new Date(hour.at).toISOString(),
+      type: "rest",
+      label,
+    })
+  }
+  if (extra.length === 0) return rows
+  return [...rows, ...extra].sort(
+    (a, b) => b.at - a.at || Number(a.type === "rest") - Number(b.type === "rest") || b.key.localeCompare(a.key),
+  )
 }
 
 function rowsOf(meals: Meal[], exercises: Exercise[]): Row[] {
@@ -53,7 +74,7 @@ function absorbLabel(hours: number): string {
   return `消化 ${text} 小時`
 }
 
-function EffectLine({ row, sim }: { row: Row; sim: SimResult }) {
+function EffectLine({ row, sim }: { row: Exclude<Row, { type: "rest" }>; sim: SimResult }) {
   const meal = row.type === "meal" ? sim.effects.meals[row.meal.id] : undefined
   const exercise = row.type === "exercise" ? sim.effects.exercises[row.exercise.id] : undefined
   const effect = meal ?? exercise
@@ -132,16 +153,17 @@ export default function HomePage() {
   }, [data, now])
 
   const rows = useMemo(() => (data ? rowsOf(data.meals, data.exercises) : []), [data])
+  const shown = useMemo(() => withResting(rows, sim), [rows, sim])
   const groups = useMemo(() => {
     const out: { key: string; label: string; rows: Row[] }[] = []
-    for (const row of rows) {
+    for (const row of shown) {
       const key = dayKey(row.iso)
       const last = out[out.length - 1]
       if (!last || last.key !== key) out.push({ key, label: formatDayLabel(row.iso, new Date(now)), rows: [row] })
       else last.rows.push(row)
     }
     return out
-  }, [rows, now])
+  }, [shown, now])
 
   async function remove(kind: "meals" | "exercises", id: string) {
     const key = `${kind}:${id}`
@@ -250,6 +272,23 @@ export default function HomePage() {
               <section key={group.key}>
                 <h3 className="day">{group.label}</h3>
                 {group.rows.map((row) => {
+                  if (row.type === "rest") {
+                    return (
+                      <article key={row.key} className="entry basal">
+                        <div>
+                          <div className="entry-top">
+                            <span className="entry-time">{formatTime(row.iso)}</span>
+                            <span className="entry-kind" style={{ ["--kind" as string]: "#7d8596" }}>
+                              基礎消耗
+                            </span>
+                          </div>
+                          <p className="entry-deltas">
+                            <span className="delta liver">{row.label} 肝</span>
+                          </p>
+                        </div>
+                      </article>
+                    )
+                  }
                   const id = row.type === "meal" ? row.meal.id : row.exercise.id
                   const kind = row.type === "meal" ? "meals" : "exercises"
                   const confirm = confirmKey === `${kind}:${id}`

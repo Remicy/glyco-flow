@@ -242,6 +242,42 @@ function checkFastAndFull() {
   assert(full.suggestion.text === SUGGEST.full, "full copy")
 }
 
+function checkRestingHours() {
+  const rate = 0.042 * 70
+  const quiet = run({
+    meals: [meal(T0, { carbs: 40 })],
+    now: T0 + 6 * H,
+    force: true,
+  })
+  const byHour = new Map(quiet.effects.resting.map((hour) => [hour.at, hour.liver]))
+  for (const hour of [1, 2, 3]) assert(!byHour.has(T0 + hour * H), `absorbing hour ${hour} has no basal row`)
+  for (const hour of [4, 5, 6]) near(byHour.get(T0 + hour * H) ?? 0, -rate, 1e-6, `fasting hour ${hour}`)
+  assert(quiet.effects.resting.every((hour) => hour.at <= T0 + 6 * H), "no basal row after now")
+
+  const partial = run({
+    meals: [meal(T0, { carbs: 40 })],
+    now: T0 + 5.5 * H,
+    force: true,
+  })
+  const partialHours = partial.effects.resting.map((hour) => hour.at)
+  assert(partialHours.includes(T0 + 4 * H) && partialHours.includes(T0 + 5 * H), "completed hours stay")
+  assert(!partialHours.includes(T0 + 6 * H), "the open hour is not a row yet")
+
+  const neat = ex(T0 + 4 * H, { kind: "neat", durationMin: 60 })
+  const moving = run({
+    meals: [meal(T0, { carbs: 40 })],
+    exercises: [neat],
+    now: T0 + 6 * H,
+    force: true,
+  })
+  const movingHour = moving.effects.resting.find((hour) => hour.at === T0 + 5 * H)
+  near(movingHour?.liver ?? 0, -rate, 1e-6, "NEAT stays out of the basal hour")
+  near(moving.effects.exercises[neat.id]?.liver ?? 0, -1, 1e-6, "NEAT keeps its own liver loss")
+
+  const hidden = run({ meals: [meal(T0, { carbs: 40 })], now: T0 + 3 * H })
+  assert(hidden.effects.resting.length === 0, "short history has no basal rows")
+}
+
 function checkSuggestions() {
   const c = defaultSettings().coefficients
   const base = { liverMax: 90, muscleMax: 450, now: 100, coefficients: c, exercises: [] as { kind: string; at: number }[] }
@@ -263,6 +299,11 @@ function checkSuggestions() {
     "just past 48h",
   )
   assert(pickSuggestion({ ...base, liver: 70, muscle: 400 }).text === SUGGEST.ok, "steady copy")
+  assert(SUGGEST.ok === "水位正常，營養均衡正常吃飯即可。", "ok wording")
+  assert(SUGGEST.train === "訓練後48小時內，趩機補充碳水和蛋白質。", "train wording")
+  assert(SUGGEST.liverMid === "肝糖偏低，注意補充優質碳水。", "liver mid wording")
+  assert(SUGGEST.liverLow === "肝糖很低，建議盡快補充優質碳水。", "liver low wording")
+  assert(SUGGEST.full === "糖原滿了，建議活動一下，下餐可以低碳。", "full wording")
 }
 
 function checkEffects() {
@@ -362,6 +403,7 @@ checkActivity()
 checkFastAndFull()
 checkSuggestions()
 checkEffects()
+checkRestingHours()
 checkSeries()
 checkIntegratedAdvice()
 console.log("sim checks passed")

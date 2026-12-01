@@ -22,11 +22,11 @@ import type { Coefficients, Exercise, Meal, PublicSettings } from "./types"
 const HOUR = 3_600_000
 
 export const SUGGEST = {
-  train: "訓練後48小時內，接下來要吃足碳水和蛋白質。",
-  liverLow: "肝糖很低，建議吃一份正常的碳水。",
-  liverMid: "肝糖偏低，下一餐記得有碳水。",
+  train: "訓練後48小時內，趩機補充碳水和蛋白質。",
+  liverLow: "肝糖很低，建議盡快補充優質碳水。",
+  liverMid: "肝糖偏低，注意補充優質碳水。",
   full: "糖原滿了，建議活動一下，下餐可以低碳。",
-  ok: "水位正常，照平常吃。",
+  ok: "水位正常，營養均衡正常吃飯即可。",
 } as const
 
 export type SuggestionCode = "train" | "liverLow" | "liverMid" | "full" | "ok" | "needData"
@@ -37,10 +37,14 @@ export type PoolEffect = { liver: number; muscle: number }
 
 export type MealEffect = PoolEffect & { absorbHours: number }
 
-/** Grams each record added (meals) or removed (exercise). Resting liver output is not included. */
+/** Resting liver grams lost over the clock hour that ends at `at`. Negative. */
+export type RestingHour = { at: number; liver: number }
+
+/** Grams each record added (meals) or removed (exercise). Resting liver output is `resting`, not mixed into meals. */
 export type SimEffects = {
   meals: Record<string, MealEffect>
   exercises: Record<string, PoolEffect>
+  resting: RestingHour[]
 }
 
 /** Pool grams at one moment of the replay. `muscle` is upper plus lower. */
@@ -89,7 +93,13 @@ function trim(n: number): string {
 }
 
 function emptyEffects(): SimEffects {
-  return { meals: {}, exercises: {} }
+  return { meals: {}, exercises: {}, resting: [] }
+}
+
+/** Next UTC hour boundary strictly after `t`. Taipei hours land on the same instants. */
+function nextClockHour(t: number): number {
+  const rem = t % HOUR
+  return rem === 0 ? t + HOUR : t - rem + HOUR
 }
 
 function emptyResult(c: Coefficients, caps: Caps | null): SimResult {
@@ -283,6 +293,20 @@ function replay(
     lower: caps.lowerMax * c.startMuscle,
   }
   const effects = emptyEffects()
+  const resting = new Map<number, number>()
+  const creditResting = (g0: number, g1: number, rate: number) => {
+    if (!(rate > 0) || !(g1 > g0)) return
+    let h = nextClockHour(g0)
+    while (h - HOUR < g1) {
+      const seg0 = Math.max(g0, h - HOUR)
+      const seg1 = Math.min(g1, h)
+      if (seg1 > seg0 && h <= now) {
+        const loss = rate * ((seg1 - seg0) / HOUR)
+        resting.set(h, (resting.get(h) ?? 0) - loss)
+      }
+      h += HOUR
+    }
+  }
   const windowStart = now - 24 * HOUR
   const series: LevelSample[] = []
   const sample = (at: number) => {
@@ -380,7 +404,9 @@ function replay(
       const end = lastEndAt(ends, g0)
       if (end === null) continue
       const hoursSince = (g0 - end) / HOUR
-      liverLoss += depletionPerHour(hoursSince, c, caps.weight) * ((g1 - g0) / HOUR)
+      const rate = depletionPerHour(hoursSince, c, caps.weight)
+      liverLoss += rate * ((g1 - g0) / HOUR)
+      creditResting(g0, g1, rate)
     }
     let muscleLoss = 0
     for (const ex of exercises) {
@@ -442,6 +468,9 @@ function replay(
     sample(tEnd)
     t = tEnd
   }
+  effects.resting = [...resting.entries()]
+    .map(([at, liver]) => ({ at, liver }))
+    .sort((a, b) => a.at - b.at)
   return { pools: state, effects, series }
 }
 
