@@ -41,10 +41,8 @@ export type Coefficients = {
   proteinGPerG: number
   proteinCarbBelowG: number
   proteinHours: number
-  liverFast1: number
-  liverFast1H: number
-  liverFast2: number
-  liverFast2H: number
+  /** Fraction of current liver removed per fasting hour. 0.055 removes 5.5%. */
+  liverDecayPerH: number
   failPerSet: number
   failBonus: number
   normalPerSet: number

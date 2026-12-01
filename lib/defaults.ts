@@ -26,10 +26,7 @@ export const DEFAULT_COEFFICIENTS: Coefficients = {
   proteinGPerG: 0.17,
   proteinCarbBelowG: 20,
   proteinHours: 8,
-  liverFast1: 0.042,
-  liverFast1H: 22,
-  liverFast2: 0.017,
-  liverFast2H: 46,
+  liverDecayPerH: 0.055,
   failPerSet: 0.06,
   failBonus: 0.06,
   normalPerSet: 0.03,
@@ -87,10 +84,14 @@ export const COEFFICIENT_FIELDS: CoeffField[] = [
   { key: "proteinGPerG", label: "蛋白質轉肝糖（g 葡萄糖 / g 蛋白質）", min: 0, max: 2, step: "0.01" },
   { key: "proteinCarbBelowG", label: "蛋白質轉換的碳水上限（g，低於此值才轉換）", min: 0, max: 500, step: "1" },
   { key: "proteinHours", label: "蛋白質轉換時數", min: 0, max: 48, aboveZero: true, step: "0.5" },
-  { key: "liverFast1", label: "空腹肝糖消耗，前段（g/kg/h）", min: 0, max: 1, step: "0.001" },
-  { key: "liverFast1H", label: "空腹前段時數", min: 0, max: 240, step: "1" },
-  { key: "liverFast2", label: "空腹肝糖消耗，中段（g/kg/h）", min: 0, max: 1, step: "0.001" },
-  { key: "liverFast2H", label: "空腹中段結束時數", min: 0, max: 240, step: "1" },
+  {
+    key: "liverDecayPerH",
+    label: "空腹肝糖每小時消耗比例",
+    hint: "0.055 代表每小時扣掉當下肝糖的 5.5%",
+    min: 0,
+    max: 1,
+    step: "0.001",
+  },
   frac("failPerSet", "力竭時每組消耗比例", "0.06 代表 6%。0 組一定是 0，不加力竭加成"),
   frac("failBonus", "力竭額外消耗比例"),
   frac("normalPerSet", "非力竭每組消耗比例", "0.03 代表 3%"),
@@ -142,10 +143,7 @@ export function sanitizeCoefficients(c: Coefficients): Coefficients {
   n.proteinGPerG = nonNeg(n.proteinGPerG, fallback.proteinGPerG)
   n.proteinCarbBelowG = nonNeg(n.proteinCarbBelowG, fallback.proteinCarbBelowG)
   n.proteinHours = positive(n.proteinHours, fallback.proteinHours)
-  n.liverFast1 = nonNeg(n.liverFast1, fallback.liverFast1)
-  n.liverFast1H = nonNeg(n.liverFast1H, fallback.liverFast1H)
-  n.liverFast2 = nonNeg(n.liverFast2, fallback.liverFast2)
-  n.liverFast2H = nonNeg(n.liverFast2H, fallback.liverFast2H)
+  n.liverDecayPerH = fracClamp(n.liverDecayPerH, fallback.liverDecayPerH)
   n.failPerSet = fracClamp(n.failPerSet, fallback.failPerSet)
   n.failBonus = fracClamp(n.failBonus, fallback.failBonus)
   n.normalPerSet = fracClamp(n.normalPerSet, fallback.normalPerSet)

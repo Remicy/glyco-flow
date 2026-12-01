@@ -11,8 +11,9 @@ import type { Coefficients, Exercise, Meal, PublicSettings } from "./types"
  * Inside each slice, in order:
  * 1. Carbs and protein-derived glucose are absorbed. Caps and full pools
  *    drop the excess; it is not moved anywhere else.
- * 2. Resting liver output runs only outside meal-absorption windows, using
- *    the clock since the latest window end.
+ * 2. Resting liver output runs only outside meal-absorption windows. Each
+ *    step keeps a fraction (1 - liverDecayPerH) ^ hours of the liver it
+ *    started with. Body weight is not part of that rate.
  * 3. NEAT and zone work subtract across their duration.
  * 4. Pools clamp to [0, max].
  * Strength sessions between slices subtract a percent of that pool's current
@@ -37,8 +38,8 @@ export type PoolEffect = { liver: number; muscle: number }
 
 export type MealEffect = PoolEffect & { absorbHours: number }
 
-/** Resting liver grams lost over the clock hour that ends at `at`. Negative. */
-export type RestingHour = { at: number; liver: number }
+/** Resting liver grams over the clock hour that ends at `at` (negative or zero). */
+export type RestingHour = { at: number; liver: number; digesting: boolean }
 
 /** Grams each record added (meals) or removed (exercise). Resting liver output is `resting`, not mixed into meals. */
 export type SimEffects = {
@@ -202,24 +203,11 @@ function fastingPieces(a0: number, a1: number, windows: Array<[number, number]>)
   return gaps
 }
 
-function lastEndAt(ends: number[], t: number): number | null {
-  let lo = 0
-  let hi = ends.length - 1
-  let ans = -1
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1
-    if (ends[mid] <= t) {
-      ans = mid
-      lo = mid + 1
-    } else hi = mid - 1
-  }
-  return ans < 0 ? null : ends[ans]
-}
-
-function depletionPerHour(hoursSince: number, c: Coefficients, weight: number): number {
-  if (hoursSince < c.liverFast1H) return c.liverFast1 * weight
-  if (hoursSince < c.liverFast2H) return c.liverFast2 * weight
-  return 0
+/** Share of liver removed over `hours` at a continuous rate of `k` per hour. */
+function decayFraction(hours: number, k: number): number {
+  if (!(hours > 0) || !(k > 0)) return 0
+  const keep = Math.pow(Math.max(0, 1 - k), hours)
+  return Number.isFinite(keep) ? 1 - keep : 1
 }
 
 function zoneRates(zone: number | null, c: Coefficients): { liver: number; muscle: number } {
@@ -293,16 +281,20 @@ function replay(
     lower: caps.lowerMax * c.startMuscle,
   }
   const effects = emptyEffects()
-  const resting = new Map<number, number>()
-  const creditResting = (g0: number, g1: number, rate: number) => {
-    if (!(rate > 0) || !(g1 > g0)) return
+  const resting = new Map<number, { loss: number; fastingMs: number }>()
+  const creditResting = (g0: number, g1: number, pieceLoss: number) => {
+    if (!(g1 > g0)) return
+    const span = g1 - g0
     let h = nextClockHour(g0)
     while (h - HOUR < g1) {
       const seg0 = Math.max(g0, h - HOUR)
       const seg1 = Math.min(g1, h)
       if (seg1 > seg0 && h <= now) {
-        const loss = rate * ((seg1 - seg0) / HOUR)
-        resting.set(h, (resting.get(h) ?? 0) - loss)
+        const row = resting.get(h) ?? { loss: 0, fastingMs: 0 }
+        const share = (seg1 - seg0) / span
+        row.loss += pieceLoss * share
+        row.fastingMs += seg1 - seg0
+        resting.set(h, row)
       }
       h += HOUR
     }
@@ -331,14 +323,9 @@ function replay(
   }
 
   const windows: Array<[number, number]> = []
-  const ends: number[] = []
   for (const meal of meals) {
-    for (const window of absorptionWindows(meal, c)) {
-      windows.push(window)
-      ends.push(window[1])
-    }
+    for (const window of absorptionWindows(meal, c)) windows.push(window)
   }
-  ends.sort((a, b) => a - b)
 
   const applyStrength = (ex: TimedExercise) => {
     const lostUpper = state.upper * lossFraction(ex.upperSets, ex.upperFailure, c)
@@ -352,6 +339,7 @@ function replay(
 
   const integrate = (t0: number, t1: number) => {
     if (!(t1 > t0)) return
+    const liverAtStart = state.liver
     const dtH = (t1 - t0) / HOUR
     const mid = t0 + (t1 - t0) / 2
     const muscleFrac = trainedAt(exercises, mid, c) ? c.trainedMuscleFrac : c.restMuscleFrac
@@ -401,12 +389,10 @@ function replay(
 
     let liverLoss = 0
     for (const [g0, g1] of fastingPieces(t0, t1, windows)) {
-      const end = lastEndAt(ends, g0)
-      if (end === null) continue
-      const hoursSince = (g0 - end) / HOUR
-      const rate = depletionPerHour(hoursSince, c, caps.weight)
-      liverLoss += rate * ((g1 - g0) / HOUR)
-      creditResting(g0, g1, rate)
+      const fastingH = (g1 - g0) / HOUR
+      const pieceLoss = liverAtStart * decayFraction(fastingH, c.liverDecayPerH)
+      liverLoss += pieceLoss
+      creditResting(g0, g1, pieceLoss)
     }
     let muscleLoss = 0
     for (const ex of exercises) {
@@ -468,9 +454,15 @@ function replay(
     sample(tEnd)
     t = tEnd
   }
-  effects.resting = [...resting.entries()]
-    .map(([at, liver]) => ({ at, liver }))
-    .sort((a, b) => a.at - b.at)
+  const hours: RestingHour[] = []
+  for (let h = nextClockHour(start); h <= now; h += HOUR) {
+    const row = resting.get(h) ?? { loss: 0, fastingMs: 0 }
+    const fastingH = row.fastingMs / HOUR
+    const potential = caps.liverMax * decayFraction(fastingH, c.liverDecayPerH)
+    const digesting = fastingH <= 0 || (caps.liverMax > 0 && potential < 0.5)
+    hours.push({ at: h, liver: -row.loss, digesting })
+  }
+  effects.resting = hours
   return { pools: state, effects, series }
 }
 

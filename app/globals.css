@@ -426,10 +426,12 @@ a { color: inherit; }
   background: rgba(62, 203, 255, 0.16);
 }
 
-.delta.time {
+.delta.time,
+.delta.note {
   color: #c5cedd;
   background: rgba(255, 255, 255, 0.06);
 }
+.entry.basal .delta.note { color: #8b93a7; font-weight: 500; }
 .entry-actions { display: flex; align-items: center; gap: 2px; }
 
 .icon-act {

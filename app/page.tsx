@@ -15,7 +15,7 @@ type Data = { meals: Meal[]; exercises: Exercise[]; settings: PublicSettings }
 type Row =
   | { key: string; at: number; iso: string; type: "meal"; meal: Meal }
   | { key: string; at: number; iso: string; type: "exercise"; exercise: Exercise }
-  | { key: string; at: number; iso: string; type: "rest"; label: string }
+  | { key: string; at: number; iso: string; type: "rest"; label: string | null; note: string | null }
 
 function pretty(n: number): string {
   if (Number.isInteger(n)) return String(n)
@@ -28,13 +28,13 @@ function withResting(rows: Row[], sim: SimResult | null): Row[] {
   const extra: Row[] = []
   for (const hour of sim.effects.resting) {
     const label = poolChip(hour.liver, sim.liverMax)
-    if (!label) continue
     extra.push({
       key: `rest:${hour.at}`,
       at: hour.at,
       iso: new Date(hour.at).toISOString(),
       type: "rest",
       label,
+      note: label ? null : hour.digesting ? "消化中，不扣肝糖" : "肝糖已接近見底",
     })
   }
   if (extra.length === 0) return rows
@@ -283,7 +283,11 @@ export default function HomePage() {
                             </span>
                           </div>
                           <p className="entry-deltas">
-                            <span className="delta liver">{row.label} 肝</span>
+                            {row.label ? (
+                              <span className="delta liver">{row.label} 肝</span>
+                            ) : (
+                              <span className="delta note">{row.note}</span>
+                            )}
                           </p>
                         </div>
                       </article>
