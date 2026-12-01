@@ -33,7 +33,7 @@ function PoolChart({
 }) {
   if (series.length === 0 || max <= 0) return <div className="orb-empty">資料不足</div>
   const start = now - DAY
-  const plot = { x: 14, y: 24, w: 72, h: 50 }
+  const plot = { x: 30, y: 24, w: 56, h: 50 }
   const xOf = (at: number) => plot.x + ((at - start) / DAY) * plot.w
   const yOf = (grams: number) => {
     const pct = Math.min(1, Math.max(0, grams / max))
@@ -57,7 +57,7 @@ function PoolChart({
         return (
           <g key={label}>
             <line x1={plot.x} x2={plot.x + plot.w} y1={y} y2={y} className="chart-grid" />
-            <text x={plot.x + 1.5} y={y - 1.2} textAnchor="start" className="chart-label">
+            <text x="12" y={y + 2.2} textAnchor="start" className="chart-label">
               {label}
             </text>
           </g>
