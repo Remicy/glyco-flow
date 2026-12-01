@@ -265,6 +265,86 @@ function checkSuggestions() {
   assert(pickSuggestion({ ...base, liver: 70, muscle: 400 }).text === SUGGEST.ok, "steady copy")
 }
 
+function checkEffects() {
+  const plain = run({ meals: [meal(T0, { id: "carb", carbs: 90 })], now: T0 + 3 * H, force: true })
+  near(plain.effects.meals.carb.liver, 18, 1e-3, "meal liver gain ignores starting stores")
+  near(plain.effects.meals.carb.muscle, 0, 1e-6, "full muscle takes no meal")
+  near(plain.effects.meals.carb.absorbHours, 3, 1e-9, "lean absorption window")
+
+  const fatty = run({ meals: [meal(T0, { id: "fat", carbs: 80, fat: 10 })], now: T0 + 4 * H, force: true })
+  near(fatty.effects.meals.fat.liver, 16, 1e-3, "fatty meal liver gain")
+  near(fatty.effects.meals.fat.absorbHours, 4, 1e-9, "fat absorption window")
+
+  const lean = run({ meals: [meal(T0, { id: "lean", carbs: 80, fat: 9 })], now: T0 + 4 * H, force: true })
+  near(lean.effects.meals.lean.liver, 16, 1e-3, "fasting hour is not part of the meal")
+  near(lean.liver, 79 - 0.042 * 70, 1e-2, "pool still includes the fasting hour")
+
+  const shared = run({
+    meals: [meal(T0, { id: "a", carbs: 150 }), meal(T0, { id: "b", carbs: 150 })],
+    now: T0 + 3 * H,
+    force: true,
+  })
+  near(shared.effects.meals.a.liver, 10.5, 1e-3, "shared liver cap split a")
+  near(shared.effects.meals.b.liver, 10.5, 1e-3, "shared liver cap split b")
+
+  const protein = run({ meals: [meal(T0, { id: "pro", protein: 100 })], now: T0 + 8 * H, force: true })
+  near(protein.effects.meals.pro.liver, 17, 1e-2, "protein glucose credited to the meal")
+  near(protein.effects.meals.pro.absorbHours, 8, 1e-9, "protein window lengthens absorption")
+
+  const neat = run({
+    exercises: [ex(T0, { id: "neat", kind: "neat", durationMin: 90 })],
+    now: T0 + 1.5 * H,
+    force: true,
+  })
+  near(neat.effects.exercises.neat.liver, -1.5, 1e-6, "NEAT liver loss")
+  near(neat.effects.exercises.neat.muscle, 0, 1e-9, "NEAT muscle stays zero")
+
+  const sets = run({
+    exercises: [ex(T0, { id: "lift", kind: "strength", upperSets: 4 })],
+    now: T0,
+    force: true,
+  })
+  near(sets.effects.exercises.lift.muscle, -(sets.upperMax * 0.12), 1e-6, "strength muscle loss")
+  near(sets.effects.exercises.lift.liver, 0, 1e-9, "strength does not touch liver")
+
+  const zone = run({
+    exercises: [ex(T0, { id: "z2", kind: "other", durationMin: 30, zone: 2 })],
+    now: T0 + 0.5 * H,
+    force: true,
+  })
+  near(zone.effects.exercises.z2.liver, -4, 1e-6, "zone 2 liver")
+  near(zone.effects.exercises.z2.muscle, -5.5, 1e-6, "zone 2 muscle")
+
+  const hidden = run({ meals: [meal(T0, { id: "early", carbs: 90 })], now: T0 + 3 * H })
+  assert(!hidden.ready && Object.keys(hidden.effects.meals).length === 0, "short history has no effects")
+
+  const cut = run({ meals: [meal(T0, { id: "half", carbs: 90 })], now: T0 + 1.5 * H, force: true })
+  near(cut.effects.meals.half.liver, 9, 1e-3, "only the elapsed half of the window counts")
+  near(cut.effects.meals.half.absorbHours, 3, 1e-9, "assigned window stays 3h")
+}
+
+function checkSeries() {
+  const result = run({
+    meals: [meal(T0, { carbs: 40 }), meal(T0 + H), meal(T0 + 2 * H)],
+    now: T0 + 30 * H,
+  })
+  assert(result.ready, "series history ready")
+  assert(result.series.length > 200, "about 5-minute samples across a day")
+  const first = result.series[0]
+  const last = result.series[result.series.length - 1]
+  assert(first.at >= T0 + 6 * H - 1, "series stays inside the last 24 hours")
+  near(last.at, T0 + 30 * H, 1, "series ends at now")
+  near(last.liver, result.liver, 1e-6, "last liver sample matches the pool")
+  near(last.muscle, result.muscle, 1e-6, "last muscle sample matches the pool")
+  let maxGap = 0
+  for (let i = 1; i < result.series.length; i += 1) {
+    maxGap = Math.max(maxGap, result.series[i].at - result.series[i - 1].at)
+  }
+  assert(maxGap <= 5 * 60 * 1000 + 1, "samples are no farther apart than one sim step")
+  const hidden = run({ meals: [meal(T0, { carbs: 40 })], now: T0 + 3 * H })
+  assert(hidden.series.length === 0, "short history has no series")
+}
+
 function checkIntegratedAdvice() {
   const result = run({ meals: [meal(T0), meal(T0 + H), meal(T0 + 2 * H)], now: T0 + 25 * H })
   assert(result.ready, "advice history ready")
@@ -281,5 +361,7 @@ checkMeals()
 checkActivity()
 checkFastAndFull()
 checkSuggestions()
+checkEffects()
+checkSeries()
 checkIntegratedAdvice()
 console.log("sim checks passed")

@@ -3,10 +3,10 @@
 import Link from "next/link"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { GlycogenBubble } from "@/components/bubbles"
-import { Cog, Mark } from "@/components/icons"
+import { Cog, Mark, SquarePenIcon, TrashIcon } from "@/components/icons"
 import { EntrySheet, type SheetState } from "@/components/sheets"
 import { ApiError, api } from "@/lib/client"
-import { simulate } from "@/lib/sim"
+import { simulate, type SimResult } from "@/lib/sim"
 import { dayKey, formatDayLabel, formatHeader, formatTime } from "@/lib/time"
 import type { Exercise, Meal, PublicSettings } from "@/lib/types"
 
@@ -36,6 +36,39 @@ function rowsOf(meals: Meal[], exercises: Exercise[]): Row[] {
   }
   rows.sort((a, b) => b.at - a.at || b.key.localeCompare(a.key))
   return rows
+}
+
+function poolChip(grams: number, max: number): string | null {
+  if (!Number.isFinite(grams)) return null
+  const rounded = Math.sign(grams) * Math.round(Math.abs(grams))
+  if (rounded === 0) return null
+  const pct = max > 0 ? Math.abs(Math.round((rounded / max) * 100)) : 0
+  const sign = rounded > 0 ? "+" : ""
+  return `${sign}${rounded}g (${pct}%)`
+}
+
+function absorbLabel(hours: number): string {
+  const rounded = Math.round(hours * 100) / 100
+  const text = rounded.toFixed(2).replace(/\.?0+$/, "")
+  return `消化 ${text} 小時`
+}
+
+function EffectLine({ row, sim }: { row: Row; sim: SimResult }) {
+  const meal = row.type === "meal" ? sim.effects.meals[row.meal.id] : undefined
+  const exercise = row.type === "exercise" ? sim.effects.exercises[row.exercise.id] : undefined
+  const effect = meal ?? exercise
+  if (!effect) return null
+  const liver = poolChip(effect.liver, sim.liverMax)
+  const muscle = poolChip(effect.muscle, sim.muscleMax)
+  const digest = meal ? absorbLabel(meal.absorbHours) : null
+  if (!liver && !muscle && !digest) return null
+  return (
+    <p className="entry-deltas">
+      {liver && <span className="delta liver">{liver} 肝</span>}
+      {muscle && <span className="delta muscle">{muscle} 肌</span>}
+      {digest && <span className="delta time">{digest}</span>}
+    </p>
+  )
 }
 
 function exerciseDetail(exercise: Exercise): string {
@@ -175,6 +208,9 @@ export default function HomePage() {
                 ready={sim.ready}
                 current={sim.liver}
                 max={sim.liverMax}
+                series={sim.series}
+                now={now}
+                pick={(point) => point.liver}
               />
               <GlycogenBubble
                 name="肌糖"
@@ -183,6 +219,9 @@ export default function HomePage() {
                 ready={sim.ready}
                 current={sim.muscle}
                 max={sim.muscleMax}
+                series={sim.series}
+                now={now}
+                pick={(point) => point.muscle}
               />
             </div>
             <p className="hint" data-code={sim.suggestion.code} aria-live="polite">
@@ -240,11 +279,14 @@ export default function HomePage() {
                             : exerciseDetail(row.exercise)}
                         </p>
                         {row.type === "meal" && row.meal.note && <p className="entry-note">{row.meal.note}</p>}
+                        <EffectLine row={row} sim={sim} />
                       </div>
                       <div className="entry-actions">
                         <button
                           type="button"
-                          className="text-btn"
+                          className="icon-act"
+                          aria-label="編輯"
+                          title="編輯"
                           onClick={() => {
                             setConfirmKey(null)
                             setSheet(
@@ -254,14 +296,16 @@ export default function HomePage() {
                             )
                           }}
                         >
-                          編輯
+                          <SquarePenIcon />
                         </button>
                         <button
                           type="button"
-                          className={confirm ? "text-btn hot" : "text-btn danger"}
+                          className={confirm ? "icon-act hot" : "icon-act"}
+                          aria-label={confirm ? "確定刪除" : "刪除"}
+                          title={confirm ? "確定刪除" : "刪除"}
                           onClick={() => void remove(kind, id)}
                         >
-                          {confirm ? "確定刪除" : "刪除"}
+                          <TrashIcon />
                         </button>
                       </div>
                     </article>

@@ -103,11 +103,8 @@ a { color: inherit; }
 
 .mark {
   display: block;
-  fill: none;
-  stroke: var(--liver);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  background: transparent;
+  color: var(--liver);
 }
 
 .banner {
@@ -134,7 +131,49 @@ a { color: inherit; }
   position: relative;
   width: 100%;
   aspect-ratio: 1;
+  display: block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+  perspective: 900px;
 }
+
+.orb-inner {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  transition: transform 560ms cubic-bezier(0.2, 0.75, 0.2, 1);
+}
+
+.orb.flipped .orb-inner { transform: rotateY(180deg); }
+
+.orb-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.orb-back {
+  transform: rotateY(180deg);
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 35% 28%, rgba(255, 255, 255, 0.1), transparent 36%),
+    #10141c;
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 72%, white),
+    0 12px 36px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.orb-chart { display: block; width: 100%; height: 100%; font-family: inherit; }
+.chart-title { fill: #d5dbe6; font-size: 8px; font-weight: 600; letter-spacing: 0.04em; }
+.chart-label { fill: #9aa3b5; font-size: 7px; }
+.chart-grid { stroke: rgba(255, 255, 255, 0.14); stroke-width: 0.4; }
 
 .orb-clip {
   position: absolute;
@@ -349,7 +388,57 @@ a { color: inherit; }
 
 .entry-detail { margin-top: 3px; color: #d7deea; font-size: 14px; line-height: 1.45; }
 .entry-note { margin-top: 2px; color: var(--muted); font-size: 13px; }
-.entry-actions { display: flex; align-items: center; }
+
+.entry-deltas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 0;
+}
+
+.delta {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.delta.liver {
+  color: #ffe08a;
+  background: rgba(255, 196, 61, 0.16);
+}
+
+.delta.muscle {
+  color: #9ae6ff;
+  background: rgba(62, 203, 255, 0.16);
+}
+
+.delta.time {
+  color: #c5cedd;
+  background: rgba(255, 255, 255, 0.06);
+}
+.entry-actions { display: flex; align-items: center; gap: 2px; }
+
+.icon-act {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #9aa3b5;
+  cursor: pointer;
+}
+
+.icon-act:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }
+.icon-act.hot { color: #ff5d6c; background: rgba(255, 93, 108, 0.14); }
 
 .text-btn {
   background: transparent;
@@ -540,6 +629,6 @@ a { color: inherit; }
 
 @media (prefers-reduced-motion: reduce) {
   .orb-wave { animation: none; }
-  .orb-fill, .sheet { transition: none; animation: none; }
+  .orb-fill, .orb-inner, .sheet { transition: none; animation: none; }
   .skel-orb { animation: none; }
 }

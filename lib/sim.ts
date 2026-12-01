@@ -33,6 +33,19 @@ export type SuggestionCode = "train" | "liverLow" | "liverMid" | "full" | "ok" |
 
 export type Suggestion = { code: SuggestionCode; text: string }
 
+export type PoolEffect = { liver: number; muscle: number }
+
+export type MealEffect = PoolEffect & { absorbHours: number }
+
+/** Grams each record added (meals) or removed (exercise). Resting liver output is not included. */
+export type SimEffects = {
+  meals: Record<string, MealEffect>
+  exercises: Record<string, PoolEffect>
+}
+
+/** Pool grams at one moment of the replay. `muscle` is upper plus lower. */
+export type LevelSample = { at: number; liver: number; muscle: number }
+
 export type SimResult = {
   ready: boolean
   liver: number
@@ -44,6 +57,9 @@ export type SimResult = {
   muscle: number
   muscleMax: number
   suggestion: Suggestion
+  effects: SimEffects
+  /** Levels from the last 24 hours, on the sim's own steps (default 5 minutes). */
+  series: LevelSample[]
 }
 
 type TimedMeal = Meal & { at: number }
@@ -72,6 +88,10 @@ function trim(n: number): string {
   return String(Math.round(n * 100) / 100)
 }
 
+function emptyEffects(): SimEffects {
+  return { meals: {}, exercises: {} }
+}
+
 function emptyResult(c: Coefficients, caps: Caps | null): SimResult {
   return {
     ready: false,
@@ -84,6 +104,8 @@ function emptyResult(c: Coefficients, caps: Caps | null): SimResult {
     muscle: 0,
     muscleMax: caps?.muscleMax ?? 0,
     suggestion: { code: "needData", text: explainNeed(c) },
+    effects: emptyEffects(),
+    series: [],
   }
 }
 
@@ -138,6 +160,12 @@ function absorptionWindows(meal: TimedMeal, c: Coefficients): Array<[number, num
     windows.push([meal.at, meal.at + c.proteinHours * HOUR])
   }
   return windows
+}
+
+function absorbHoursOf(meal: TimedMeal, c: Coefficients): number {
+  let end = meal.at
+  for (const window of absorptionWindows(meal, c)) end = Math.max(end, window[1])
+  return (end - meal.at) / HOUR
 }
 
 function fastingPieces(a0: number, a1: number, windows: Array<[number, number]>): Array<[number, number]> {
@@ -241,12 +269,41 @@ export function pickSuggestion(input: {
   return { code: "ok", text: SUGGEST.ok }
 }
 
-function replay(meals: TimedMeal[], exercises: TimedExercise[], c: Coefficients, caps: Caps, now: number): Pools {
+function replay(
+  meals: TimedMeal[],
+  exercises: TimedExercise[],
+  c: Coefficients,
+  caps: Caps,
+  now: number,
+): { pools: Pools; effects: SimEffects; series: LevelSample[] } {
   const start = Math.min(...meals.map((m) => m.at), ...exercises.map((e) => e.at))
   const state: Pools = {
     liver: caps.liverMax * c.startLiver,
     upper: caps.upperMax * c.startMuscle,
     lower: caps.lowerMax * c.startMuscle,
+  }
+  const effects = emptyEffects()
+  const windowStart = now - 24 * HOUR
+  const series: LevelSample[] = []
+  const sample = (at: number) => {
+    if (!Number.isFinite(at) || at < windowStart || at > now) return
+    const muscle = state.upper + state.lower
+    const last = series[series.length - 1]
+    if (last && Math.abs(last.at - at) < 0.5) {
+      last.at = at
+      last.liver = state.liver
+      last.muscle = muscle
+      return
+    }
+    series.push({ at, liver: state.liver, muscle })
+  }
+  for (const meal of meals) {
+    if (meal.at < start || meal.at > now) continue
+    effects.meals[meal.id] = { liver: 0, muscle: 0, absorbHours: absorbHoursOf(meal, c) }
+  }
+  for (const ex of exercises) {
+    if (ex.at < start || ex.at > now) continue
+    effects.exercises[ex.id] = { liver: 0, muscle: 0 }
   }
 
   const windows: Array<[number, number]> = []
@@ -260,29 +317,39 @@ function replay(meals: TimedMeal[], exercises: TimedExercise[], c: Coefficients,
   ends.sort((a, b) => a - b)
 
   const applyStrength = (ex: TimedExercise) => {
-    state.upper -= state.upper * lossFraction(ex.upperSets, ex.upperFailure, c)
-    state.lower -= state.lower * lossFraction(ex.lowerSets, ex.lowerFailure, c)
+    const lostUpper = state.upper * lossFraction(ex.upperSets, ex.upperFailure, c)
+    const lostLower = state.lower * lossFraction(ex.lowerSets, ex.lowerFailure, c)
+    state.upper -= lostUpper
+    state.lower -= lostLower
     clampPools(state, caps)
+    const bucket = effects.exercises[ex.id]
+    if (bucket) bucket.muscle -= lostUpper + lostLower
   }
 
   const integrate = (t0: number, t1: number) => {
     if (!(t1 > t0)) return
     const dtH = (t1 - t0) / HOUR
     const mid = t0 + (t1 - t0) / 2
-    let carbGrams = 0
-    let proteinGlucose = 0
+    const muscleFrac = trainedAt(exercises, mid, c) ? c.trainedMuscleFrac : c.restMuscleFrac
+    let desiredLiver = 0
+    let desiredMuscle = 0
+    const mealParts: Array<{ id: string; liver: number; muscle: number }> = []
     for (const meal of meals) {
       const windowH = carbHours(meal, c)
       const ovH = overlap(t0, t1, meal.at, meal.at + windowH * HOUR) / HOUR
-      if (ovH > 0 && meal.carbs > 0) carbGrams += meal.carbs * (ovH / windowH)
-      if (meal.carbs < c.proteinCarbBelowG && meal.protein > 0) {
+      let mealCarb = 0
+      if (ovH > 0 && meal.carbs > 0 && windowH > 0) mealCarb = meal.carbs * (ovH / windowH)
+      let mealProtein = 0
+      if (meal.carbs < c.proteinCarbBelowG && meal.protein > 0 && c.proteinHours > 0) {
         const ovP = overlap(t0, t1, meal.at, meal.at + c.proteinHours * HOUR) / HOUR
-        if (ovP > 0) proteinGlucose += meal.protein * c.proteinGPerG * (ovP / c.proteinHours)
+        if (ovP > 0) mealProtein = meal.protein * c.proteinGPerG * (ovP / c.proteinHours)
       }
+      const partLiver = mealCarb * c.restLiverFrac + mealProtein
+      const partMuscle = mealCarb * muscleFrac
+      desiredLiver += partLiver
+      desiredMuscle += partMuscle
+      if (partLiver > 0 || partMuscle > 0) mealParts.push({ id: meal.id, liver: partLiver, muscle: partMuscle })
     }
-    const muscleFrac = trainedAt(exercises, mid, c) ? c.trainedMuscleFrac : c.restMuscleFrac
-    const desiredLiver = carbGrams * c.restLiverFrac + proteinGlucose
-    const desiredMuscle = carbGrams * muscleFrac
     const roomL = Math.max(0, caps.liverMax - state.liver)
     const gapU = Math.max(0, caps.upperMax - state.upper)
     const gapL = Math.max(0, caps.lowerMax - state.lower)
@@ -294,6 +361,18 @@ function replay(meals: TimedMeal[], exercises: TimedExercise[], c: Coefficients,
     if (takeM > 0 && gap > 0) {
       addU = takeM * (gapU / gap)
       addL = takeM * (gapL / gap)
+    }
+    if (takeL > 0 && desiredLiver > 0) {
+      for (const part of mealParts) {
+        const bucket = effects.meals[part.id]
+        if (bucket) bucket.liver += (part.liver / desiredLiver) * takeL
+      }
+    }
+    if (takeM > 0 && desiredMuscle > 0) {
+      for (const part of mealParts) {
+        const bucket = effects.meals[part.id]
+        if (bucket) bucket.muscle += (part.muscle / desiredMuscle) * takeM
+      }
     }
 
     let liverLoss = 0
@@ -309,11 +388,21 @@ function replay(meals: TimedMeal[], exercises: TimedExercise[], c: Coefficients,
       const dur = ex.durationMin * 60 * 1000
       const ovH = overlap(t0, t1, ex.at, ex.at + dur) / HOUR
       if (ovH <= 0) continue
-      if (ex.kind === "neat") liverLoss += c.neatLiverGPerH * ovH
-      else if (ex.kind === "other") {
+      const bucket = effects.exercises[ex.id]
+      if (ex.kind === "neat") {
+        const loss = c.neatLiverGPerH * ovH
+        liverLoss += loss
+        if (bucket) bucket.liver -= loss
+      } else if (ex.kind === "other") {
         const z = zoneRates(ex.zone, c)
-        liverLoss += z.liver * ovH
-        muscleLoss += z.muscle * ovH
+        const lossL = z.liver * ovH
+        const lossM = z.muscle * ovH
+        liverLoss += lossL
+        muscleLoss += lossM
+        if (bucket) {
+          bucket.liver -= lossL
+          bucket.muscle -= lossM
+        }
       }
     }
 
@@ -329,6 +418,7 @@ function replay(meals: TimedMeal[], exercises: TimedExercise[], c: Coefficients,
   for (const ex of strengths) {
     if (ex.at === start) applyStrength(ex)
   }
+  if (start >= windowStart) sample(start)
   const queue = strengths.filter((ex) => ex.at > start)
   const stepMs = c.stepMin * 60 * 1000
   const maxIter = Math.ceil(Math.max(0, now - start) / stepMs) + queue.length + 8
@@ -339,6 +429,7 @@ function replay(meals: TimedMeal[], exercises: TimedExercise[], c: Coefficients,
     if (++guard > maxIter) break
     if (i < queue.length && queue[i].at === t) {
       applyStrength(queue[i])
+      sample(queue[i].at)
       i += 1
       continue
     }
@@ -346,10 +437,12 @@ function replay(meals: TimedMeal[], exercises: TimedExercise[], c: Coefficients,
     let tEnd = Math.min(t + stepMs, now)
     if (i < queue.length && queue[i].at < tEnd) tEnd = queue[i].at
     if (!(tEnd > t)) break
+    if (t < windowStart && tEnd >= windowStart) sample(windowStart)
     integrate(t, tEnd)
+    sample(tEnd)
     t = tEnd
   }
-  return state
+  return { pools: state, effects, series }
 }
 
 export function simulate(input: {
@@ -368,7 +461,8 @@ export function simulate(input: {
   if (meals.length + exercises.length === 0 || (!ready && !input.force)) {
     return emptyResult(c, caps)
   }
-  const state = replay(meals, exercises, c, caps, input.now)
+  const replayed = replay(meals, exercises, c, caps, input.now)
+  const state = replayed.pools
   const muscle = state.upper + state.lower
   return {
     ready,
@@ -380,6 +474,8 @@ export function simulate(input: {
     lowerMax: caps.lowerMax,
     muscle,
     muscleMax: caps.muscleMax,
+    effects: replayed.effects,
+    series: replayed.series,
     suggestion: ready
       ? pickSuggestion({
           liver: state.liver,
