@@ -1,7 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 26 26">
   <!--
-    Gauge icon from Lucide (https://lucide.dev). Strokes only, no background,
-    so the browser-tab favicon stays a bare orange gauge.
+    Gauge icon from Lucide (https://lucide.dev). Transparent background.
+    Each stroke is drawn twice: a #090b10 outline, then the orange gauge on top,
+    so the favicon stays visible on a light browser tab. The viewBox is padded
+    so the outline is not clipped.
     ISC License
     Copyright (c) 2026 Lucide Icons and Contributors
     Permission to use, copy, modify, and/or distribute this software for any
@@ -15,6 +17,8 @@
     ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
     OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   -->
+  <path d="m12 14 4-4" fill="none" stroke="#090b10" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
   <path d="m12 14 4-4" fill="none" stroke="#ffb020" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M3.34 19a10 10 0 1 1 17.32 0" fill="none" stroke="#090b10" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
   <path d="M3.34 19a10 10 0 1 1 17.32 0" fill="none" stroke="#ffb020" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
