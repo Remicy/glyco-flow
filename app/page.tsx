@@ -23,8 +23,8 @@ function pretty(n: number): string {
   return String(rounded)
 }
 
-function withResting(rows: Row[], sim: SimResult | null): Row[] {
-  if (!sim) return rows
+function withResting(rows: Row[], sim: SimResult | null, show: boolean): Row[] {
+  if (!sim || !show) return rows
   const extra: Row[] = []
   for (const hour of sim.effects.resting) {
     const label = poolChip(hour.liver, sim.liverMax)
@@ -153,7 +153,10 @@ export default function HomePage() {
   }, [data, now])
 
   const rows = useMemo(() => (data ? rowsOf(data.meals, data.exercises) : []), [data])
-  const shown = useMemo(() => withResting(rows, sim), [rows, sim])
+  const shown = useMemo(
+    () => withResting(rows, sim, data?.settings.showBasalRows !== false),
+    [rows, sim, data],
+  )
   const groups = useMemo(() => {
     const out: { key: string; label: string; rows: Row[] }[] = []
     for (const row of shown) {

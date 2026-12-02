@@ -17,6 +17,8 @@ type SecretSettings = {
   upperSplit: number
   lowerSplit: number
   configured: boolean
+  /** Absent on older files. Treated as on. */
+  showBasalRows?: boolean
   passwordHash: string
   passwordSalt: string
   coefficients: Partial<Coefficients>
@@ -89,6 +91,7 @@ function freshSecret(): SecretSettings {
     upperSplit: DEFAULT_BODY.upperSplit,
     lowerSplit: DEFAULT_BODY.lowerSplit,
     configured: false,
+    showBasalRows: true,
     passwordHash: hash,
     passwordSalt: salt,
     coefficients: {},
@@ -102,6 +105,7 @@ function toPublic(secret: SecretSettings): PublicSettings {
     upperSplit: secret.upperSplit,
     lowerSplit: secret.lowerSplit,
     configured: secret.configured,
+    showBasalRows: secret.showBasalRows !== false,
     coefficients: mergeCoefficients(secret.coefficients),
   }
 }
@@ -188,6 +192,7 @@ const SCHEMA = [
     password_salt TEXT NOT NULL,
     coefficients JSONB NOT NULL DEFAULT '{}'::jsonb
   )`,
+  `ALTER TABLE glyco_settings ADD COLUMN IF NOT EXISTS show_basal_rows BOOLEAN NOT NULL DEFAULT TRUE`,
   `CREATE TABLE IF NOT EXISTS glyco_meals (
     id TEXT PRIMARY KEY,
     protein DOUBLE PRECISION NOT NULL,
@@ -264,6 +269,7 @@ type SettingsRow = {
   password_hash: string
   password_salt: string
   coefficients: unknown
+  show_basal_rows?: boolean | null
 }
 
 function settingsFromRow(row: SettingsRow): SecretSettings {
@@ -281,6 +287,7 @@ function settingsFromRow(row: SettingsRow): SecretSettings {
     upperSplit: Number(row.upper_split),
     lowerSplit: Number(row.lower_split),
     configured: Boolean(row.configured),
+    showBasalRows: row.show_basal_rows !== false,
     passwordHash: String(row.password_hash),
     passwordSalt: String(row.password_salt),
     coefficients:
@@ -289,7 +296,7 @@ function settingsFromRow(row: SettingsRow): SecretSettings {
 }
 
 const SETTINGS_SQL = `SELECT body_weight_kg, skeletal_muscle_kg, upper_split, lower_split,
-  configured, password_hash, password_salt, coefficients
+  configured, password_hash, password_salt, coefficients, show_basal_rows
   FROM glyco_settings WHERE id = 1`
 
 async function readSecret(): Promise<SecretSettings> {
@@ -357,6 +364,7 @@ export async function saveSettings(input: SettingsInput): Promise<PublicSettings
         upperSplit: input.upperSplit,
         lowerSplit: input.lowerSplit,
         configured: true,
+        showBasalRows: input.showBasalRows,
         coefficients,
       }
       await writeAtomic(data)
@@ -370,7 +378,8 @@ export async function saveSettings(input: SettingsInput): Promise<PublicSettings
       upper_split = $3,
       lower_split = $4,
       configured = TRUE,
-      coefficients = $5::jsonb
+      coefficients = $5::jsonb,
+      show_basal_rows = $6
     WHERE id = 1
     RETURNING id`,
     [
@@ -379,6 +388,7 @@ export async function saveSettings(input: SettingsInput): Promise<PublicSettings
       input.upperSplit,
       input.lowerSplit,
       JSON.stringify(coefficients),
+      input.showBasalRows,
     ],
   )
   if (rows.length === 0) throw new Error("settings missing")

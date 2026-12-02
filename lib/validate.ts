@@ -165,6 +165,7 @@ export type SettingsInput = {
   skeletalMuscleKg: number
   upperSplit: number
   lowerSplit: number
+  showBasalRows: boolean
   coefficients: Coefficients
 }
 
@@ -211,6 +212,11 @@ export function parseSettings(body: unknown, current: Coefficients): ParseResult
     if (field.aboveZero && !(value > 0)) return fail(`「${field.label}」要大於 0`)
     coefficients[field.key] = value
   }
+  let showBasalRows = true
+  if ("showBasalRows" in o && o.showBasalRows !== undefined) {
+    if (typeof o.showBasalRows !== "boolean") return fail("「在紀錄顯示基礎消耗」要是 true 或 false")
+    showBasalRows = o.showBasalRows
+  }
   return {
     ok: true,
     value: {
@@ -218,6 +224,7 @@ export function parseSettings(body: unknown, current: Coefficients): ParseResult
       skeletalMuscleKg,
       upperSplit: upperSplit / sum,
       lowerSplit: lowerSplit / sum,
+      showBasalRows,
       coefficients,
     },
   }

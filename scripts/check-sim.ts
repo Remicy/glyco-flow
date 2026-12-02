@@ -1,4 +1,5 @@
 import { COEFFICIENT_FIELDS, coefficientKeys, defaultSettings, mergeCoefficients } from "../lib/defaults"
+import { parseSettings } from "../lib/validate"
 import { pickSuggestion, simulate, SUGGEST, type SimResult } from "../lib/sim"
 import { fromTaipeiInput, toTaipeiInput } from "../lib/time"
 import type { Exercise, Meal, PublicSettings } from "../lib/types"
@@ -75,6 +76,26 @@ function run(partial: {
     now: partial.now,
     force: partial.force,
   })
+}
+
+function checkBasalSetting() {
+  const current = defaultSettings().coefficients
+  const base = {
+    bodyWeightKg: 70,
+    skeletalMuscleKg: 30,
+    upperSplit: 0.4,
+    lowerSplit: 0.6,
+    coefficients: current,
+  }
+  const omitted = parseSettings(base, current)
+  assert(omitted.ok && omitted.value.showBasalRows === true, "missing basal flag defaults on")
+  const off = parseSettings({ ...base, showBasalRows: false }, current)
+  assert(off.ok && off.value.showBasalRows === false, "basal flag can be turned off")
+  const on = parseSettings({ ...base, showBasalRows: true }, current)
+  assert(on.ok && on.value.showBasalRows === true, "basal flag stays on")
+  const bad = parseSettings({ ...base, showBasalRows: "yes" }, current)
+  assert(!bad.ok, "basal flag must be boolean")
+  assert(defaultSettings().showBasalRows === true, "default settings show basal rows")
 }
 
 function checkFields() {
@@ -443,6 +464,7 @@ function checkIntegratedAdvice() {
   assert(result.suggestion.text === SUGGEST.liverLow, "low liver copy")
 }
 
+checkBasalSetting()
 checkFields()
 checkTime()
 checkReadiness()

@@ -72,6 +72,8 @@ export type PublicSettings = {
   upperSplit: number
   lowerSplit: number
   configured: boolean
+  /** Hourly derived rows in the record list. Missing stored values stay on. */
+  showBasalRows: boolean
   coefficients: Coefficients
 }
 

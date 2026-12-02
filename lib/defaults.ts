@@ -188,6 +188,7 @@ export function defaultSettings(): PublicSettings {
     upperSplit: DEFAULT_BODY.upperSplit,
     lowerSplit: DEFAULT_BODY.lowerSplit,
     configured: false,
+    showBasalRows: true,
     coefficients: mergeCoefficients({}),
   }
 }

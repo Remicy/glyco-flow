@@ -38,6 +38,7 @@ export default function SettingsPage() {
   const [upper, setUpper] = useState("40")
   const [lower, setLower] = useState("60")
   const [coeffs, setCoeffs] = useState<Record<string, string>>(() => coeffState(DEFAULT_COEFFICIENTS))
+  const [showBasal, setShowBasal] = useState(true)
   const [currentPw, setCurrentPw] = useState("")
   const [newPw, setNewPw] = useState("")
   const [againPw, setAgainPw] = useState("")
@@ -53,6 +54,7 @@ export default function SettingsPage() {
         setUpper(pctToInput(settings.upperSplit))
         setLower(pctToInput(settings.lowerSplit))
         setCoeffs(coeffState(settings.coefficients))
+        setShowBasal(settings.showBasalRows !== false)
         setPhase("ready")
       })
       .catch((err: unknown) => {
@@ -150,6 +152,7 @@ export default function SettingsPage() {
           skeletalMuscleKg,
           upperSplit: upperPct / 100,
           lowerSplit: lowerPct / 100,
+          showBasalRows: showBasal,
           coefficients,
         }),
       })
@@ -158,6 +161,7 @@ export default function SettingsPage() {
       setUpper(pctToInput(saved.upperSplit))
       setLower(pctToInput(saved.lowerSplit))
       setCoeffs(coeffState(saved.coefficients))
+      setShowBasal(saved.showBasalRows !== false)
       setOk("已儲存")
     } catch (err) {
       const detail = err instanceof ApiError ? err.detail : "連不上，請再試一次"
@@ -223,6 +227,10 @@ export default function SettingsPage() {
                 </label>
               </div>
               <p className="fine">全身動作算在下半身。兩邊會維持合計 100%。</p>
+              <label className="check">
+                <input type="checkbox" checked={showBasal} onChange={(e) => setShowBasal(e.target.checked)} />
+                在紀錄顯示基礎消耗
+              </label>
               <p className="section-label">密碼</p>
               <p className="fine">留白就不會改密碼。更改後，其他已登入的裝置會被登出。</p>
               <label className="field">
