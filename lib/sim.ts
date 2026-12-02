@@ -260,10 +260,10 @@ export function mealSettlements(meals: Meal[], effects: Record<string, MealEffec
   return out
 }
 
-/** Glycogen-bound water, kilograms. Three grams of water per gram of glycogen. */
+/** Glycogen plus its bound water, kilograms. Four grams of mass per gram of glycogen. */
 export function glycogenWaterKg(liverG: number, muscleG: number): number {
   const grams = Math.max(0, liverG) + Math.max(0, muscleG)
-  return (grams * 3) / 1000
+  return (grams * 4) / 1000
 }
 
 /** Carb-to-fat grams on the Taipei day of `now` and the previous six days. */

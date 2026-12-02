@@ -782,8 +782,8 @@ function checkSeries() {
 }
 
 function checkHomeStats() {
-  near(glycogenWaterKg(90, 450), 1.62, 1e-12, "full pools hold 1.62 kg of water")
-  near(glycogenWaterKg(10, 5), 0.045, 1e-12, "water is three grams per glycogen gram")
+  near(glycogenWaterKg(90, 450), 2.16, 1e-12, "full pools weigh 2.16 kg with bound water")
+  near(glycogenWaterKg(10, 5), 0.06, 1e-12, "mass is four grams per glycogen gram")
   const noon = Date.parse("2026-01-07T04:00:00.000Z")
   const grams = recentFatGrams(
     {

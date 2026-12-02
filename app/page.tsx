@@ -136,14 +136,13 @@ function EffectLine({ row, sim }: { row: Extract<Row, { type: "meal" | "exercise
 function StatsCard({ sim, now }: { sim: SimResult; now: number }) {
   if (!sim.ready) {
     return (
-      <section className="stats" aria-label="糖原儲水與轉脂">
+      <section className="stats" aria-label="糖原含水重與轉脂">
         <p className="stat-line">
-          <span className="stat-label">糖原儲水</span> <span className="stat-value">資料不足</span>
+          <span className="stat-label">糖原含水重</span> <span className="stat-value">資料不足</span>
         </p>
         <p className="stat-line">
           <span className="stat-label">七天轉脂總量</span> <span className="stat-value">資料不足</span>
         </p>
-        <p className="stat-note">僅計碳水轉脂</p>
       </section>
     )
   }
@@ -151,9 +150,9 @@ function StatsCard({ sim, now }: { sim: SimResult; now: number }) {
   const kcal = Math.round(recentFatGrams(sim.effects.toFatByDay, now) * 3)
   const kg = (kcal / 7700).toFixed(2)
   return (
-    <section className="stats" aria-label="糖原儲水與轉脂">
+    <section className="stats" aria-label="糖原含水重與轉脂">
       <p className="stat-line">
-        <span className="stat-label">糖原儲水</span> <span className="stat-value">{water} kg</span>
+        <span className="stat-label">糖原含水重</span> <span className="stat-value">{water} kg</span>
       </p>
       <p className="stat-line">
         <span className="stat-label">七天轉脂總量</span>{" "}
@@ -161,7 +160,6 @@ function StatsCard({ sim, now }: { sim: SimResult; now: number }) {
           {kcal} 卡 (約 {kg} KG)
         </span>
       </p>
-      <p className="stat-note">僅計碳水轉脂</p>
     </section>
   )
 }
