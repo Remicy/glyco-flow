@@ -64,6 +64,12 @@ export type SimResult = {
   muscleMax: number
   suggestion: Suggestion
   effects: SimEffects
+  /**
+   * Meal liver/muscle once every absorption window open at `now` has finished.
+   * Record chips use this. Pools, the chart, suggestions, exercise chips and
+   * basal rows stay on the real `now`.
+   */
+  mealChips: Record<string, MealEffect>
   /** Levels from the last 24 hours, on the sim's own steps (default 5 minutes). */
   series: LevelSample[]
 }
@@ -117,6 +123,7 @@ function emptyResult(c: Coefficients, caps: Caps | null): SimResult {
     muscleMax: caps?.muscleMax ?? 0,
     suggestion: { code: "needData", text: explainNeed(c) },
     effects: emptyEffects(),
+    mealChips: {},
     series: [],
   }
 }
@@ -479,6 +486,16 @@ function replay(
   return { pools: state, effects, series }
 }
 
+/** Latest moment a meal logged by `now` is still absorbing. */
+function absorptionHorizon(meals: TimedMeal[], c: Coefficients, now: number): number {
+  let end = now
+  for (const meal of meals) {
+    const at = meal.at + absorbHoursOf(meal, c) * HOUR
+    if (at > end) end = at
+  }
+  return end
+}
+
 export function simulate(input: {
   meals: Meal[]
   exercises: Exercise[]
@@ -498,6 +515,9 @@ export function simulate(input: {
   const replayed = replay(meals, exercises, c, caps, input.now)
   const state = replayed.pools
   const muscle = state.upper + state.lower
+  const horizon = absorptionHorizon(meals, c, input.now)
+  const mealChips =
+    horizon > input.now ? replay(meals, exercises, c, caps, horizon).effects.meals : replayed.effects.meals
   return {
     ready,
     liver: state.liver,
@@ -509,6 +529,7 @@ export function simulate(input: {
     muscle,
     muscleMax: caps.muscleMax,
     effects: replayed.effects,
+    mealChips,
     series: replayed.series,
     suggestion: ready
       ? pickSuggestion({

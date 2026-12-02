@@ -69,7 +69,7 @@ function poolChip(grams: number, max: number): string | null {
 }
 
 function EffectLine({ row, sim }: { row: Exclude<Row, { type: "rest" }>; sim: SimResult }) {
-  const meal = row.type === "meal" ? sim.effects.meals[row.meal.id] : undefined
+  const meal = row.type === "meal" ? sim.mealChips[row.meal.id] : undefined
   const exercise = row.type === "exercise" ? sim.effects.exercises[row.exercise.id] : undefined
   const effect = meal ?? exercise
   if (!effect) return null

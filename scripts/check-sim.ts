@@ -463,6 +463,38 @@ function checkEffects() {
   near(cut.effects.meals.half.absorbHours, 3.44, 1e-9, "assigned window stays 3.44h")
 }
 
+function checkMealChips() {
+  const logged = meal(T0, { id: "fresh", carbs: 90 })
+  const just = run({ meals: [logged], now: T0, force: true })
+  const done = run({ meals: [logged], now: T0 + hoursOf({ carbs: 90 }) * H, force: true })
+  near(just.liver, 63, 1e-6, "a meal logged now does not move the liver bubble")
+  near(just.effects.meals.fresh.liver, 0, 1e-9, "elapsed credit is still zero at the logged minute")
+  near(just.mealChips.fresh.liver, done.effects.meals.fresh.liver, 1e-6, "chip matches the finished window")
+  near(just.mealChips.fresh.muscle, done.effects.meals.fresh.muscle, 1e-6, "muscle chip matches the finished window")
+  near(done.liver, 81, 1e-3, "after the window the bubble includes the meal")
+  near(just.mealChips.fresh.absorbHours, done.effects.meals.fresh.absorbHours, 1e-9, "digest hours stay on the chip")
+  assert(just.series.every((sample) => sample.at <= T0), "projection does not extend the chart")
+  assert(just.effects.resting.length === 0, "projection does not add basal rows")
+
+  const walk = ex(T0, { id: "walk", kind: "neat", durationMin: 30 })
+  const moving = run({
+    meals: [meal(T0, { id: "eat", carbs: 90 })],
+    exercises: [walk],
+    now: T0 + 0.25 * H,
+    force: true,
+  })
+  const finished = run({
+    meals: [meal(T0, { id: "eat", carbs: 90 })],
+    exercises: [walk],
+    now: T0 + hoursOf({ carbs: 90 }) * H,
+    force: true,
+  })
+  near(moving.effects.exercises.walk.liver, -0.25, 1e-6, "exercise chip stays on elapsed time")
+  near(finished.effects.exercises.walk.liver, -0.5, 1e-6, "exercise chip grows only as time passes")
+  near(moving.mealChips.eat.liver, finished.mealChips.eat.liver, 1e-6, "open meal chip is still the final total")
+  assert(Math.abs(moving.liver - finished.liver) > 1, "bubble stays on the current liver")
+}
+
 function checkAbsorbFormula() {
   const c = defaultSettings().coefficients
   const whey = { protein: 24, fat: 1.5, carbs: 3 }
@@ -539,6 +571,7 @@ checkActivity()
 checkFastAndFull()
 checkSuggestions()
 checkEffects()
+checkMealChips()
 checkAbsorbFormula()
 checkRestingHours()
 checkSeries()
