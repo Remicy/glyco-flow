@@ -29,9 +29,17 @@ export type Coefficients = {
   startMuscle: number
   warmupHours: number
   minMealsAfterEarliest: number
-  fatThresholdG: number
-  absorbHoursFat: number
-  absorbHoursLean: number
+  /** Hours before the kcal term. Default 2. */
+  absorbBaseH: number
+  /** Kcal that add one hour. Default 250. */
+  absorbKcalPerH: number
+  /** Fat-kcal share that adds extra hours. Default 0.35. */
+  absorbFatRatio: number
+  /** Hours added when the fat share clears the threshold. Default 1. */
+  absorbFatExtraH: number
+  /** Clamp for the absorption window. Defaults 2 and 8. */
+  absorbMinH: number
+  absorbMaxH: number
   restLiverFrac: number
   restMuscleFrac: number
   trainedMuscleFrac: number
@@ -40,7 +48,6 @@ export type Coefficients = {
   muscleUptakeGPerKgH: number
   proteinGPerG: number
   proteinCarbBelowG: number
-  proteinHours: number
   /** Fraction of current liver removed per fasting hour. 0.055 removes 5.5%. */
   liverDecayPerH: number
   failPerSet: number

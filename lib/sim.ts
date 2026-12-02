@@ -9,9 +9,10 @@ import type { Coefficients, Exercise, Meal, PublicSettings } from "./types"
  * the loss lands on the logged minute.
  *
  * Inside each slice, in order:
- * 1. Carbs and protein-derived glucose are absorbed. Caps and full pools
- *    drop the excess; it is not moved anywhere else.
- * 2. Resting liver output runs only outside meal-absorption windows. Each
+ * 1. Carbs and protein-derived glucose share one absorption window:
+ *    2h + kcal/250, plus 1h when fat is at least 35% of kcal, clamped to 2–8h.
+ *    Caps and full pools drop the excess; it is not moved anywhere else.
+ * 2. Resting liver output runs only outside that window. Each
  *    step keeps a fraction (1 - liverDecayPerH) ^ hours of the liver it
  *    started with. Body weight is not part of that rate.
  * 3. NEAT and zone work subtract across their duration.
@@ -161,22 +162,33 @@ function overlap(a0: number, a1: number, b0: number, b1: number): number {
   return Math.max(0, Math.min(a1, b1) - Math.max(a0, b0))
 }
 
-function carbHours(meal: TimedMeal, c: Coefficients): number {
-  return meal.fat >= c.fatThresholdG ? c.absorbHoursFat : c.absorbHoursLean
+/** One absorption window for carbs and for protein-derived glucose. */
+export function absorbHoursOf(meal: Pick<Meal, "protein" | "fat" | "carbs">, c: Coefficients): number {
+  const protein = Math.max(0, meal.protein)
+  const carbs = Math.max(0, meal.carbs)
+  const fat = Math.max(0, meal.fat)
+  const kcal = 4 * protein + 4 * carbs + 9 * fat
+  const per = c.absorbKcalPerH > 0 ? c.absorbKcalPerH : 250
+  let hours = c.absorbBaseH + (kcal > 0 ? kcal / per : 0)
+  if (kcal > 0 && (fat * 9) / kcal >= c.absorbFatRatio) hours += c.absorbFatExtraH
+  let lo = Number.isFinite(c.absorbMinH) ? c.absorbMinH : 2
+  let hi = Number.isFinite(c.absorbMaxH) ? c.absorbMaxH : 8
+  if (lo > hi) {
+    const swap = lo
+    lo = hi
+    hi = swap
+  }
+  if (!Number.isFinite(hours)) hours = lo
+  return Math.min(hi, Math.max(lo, hours))
+}
+
+export function formatAbsorbHours(hours: number): string {
+  const rounded = Number.isFinite(hours) ? Math.round(hours * 10) / 10 : 0
+  return `消化 ${rounded.toFixed(1)} 小時`
 }
 
 function absorptionWindows(meal: TimedMeal, c: Coefficients): Array<[number, number]> {
-  const windows: Array<[number, number]> = [[meal.at, meal.at + carbHours(meal, c) * HOUR]]
-  if (meal.carbs < c.proteinCarbBelowG && meal.protein > 0) {
-    windows.push([meal.at, meal.at + c.proteinHours * HOUR])
-  }
-  return windows
-}
-
-function absorbHoursOf(meal: TimedMeal, c: Coefficients): number {
-  let end = meal.at
-  for (const window of absorptionWindows(meal, c)) end = Math.max(end, window[1])
-  return (end - meal.at) / HOUR
+  return [[meal.at, meal.at + absorbHoursOf(meal, c) * HOUR]]
 }
 
 function fastingPieces(a0: number, a1: number, windows: Array<[number, number]>): Array<[number, number]> {
@@ -347,14 +359,15 @@ function replay(
     let desiredMuscle = 0
     const mealParts: Array<{ id: string; liver: number; muscle: number }> = []
     for (const meal of meals) {
-      const windowH = carbHours(meal, c)
+      const windowH = absorbHoursOf(meal, c)
       const ovH = overlap(t0, t1, meal.at, meal.at + windowH * HOUR) / HOUR
       let mealCarb = 0
-      if (ovH > 0 && meal.carbs > 0 && windowH > 0) mealCarb = meal.carbs * (ovH / windowH)
       let mealProtein = 0
-      if (meal.carbs < c.proteinCarbBelowG && meal.protein > 0 && c.proteinHours > 0) {
-        const ovP = overlap(t0, t1, meal.at, meal.at + c.proteinHours * HOUR) / HOUR
-        if (ovP > 0) mealProtein = meal.protein * c.proteinGPerG * (ovP / c.proteinHours)
+      if (ovH > 0 && windowH > 0) {
+        if (meal.carbs > 0) mealCarb = meal.carbs * (ovH / windowH)
+        if (meal.carbs < c.proteinCarbBelowG && meal.protein > 0) {
+          mealProtein = meal.protein * c.proteinGPerG * (ovH / windowH)
+        }
       }
       const partLiver = mealCarb * c.restLiverFrac + mealProtein
       const partMuscle = mealCarb * muscleFrac

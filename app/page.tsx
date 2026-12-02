@@ -6,7 +6,7 @@ import { GlycogenBubble } from "@/components/bubbles"
 import { Cog, Mark, SquarePenIcon, TrashIcon } from "@/components/icons"
 import { EntrySheet, type SheetState } from "@/components/sheets"
 import { ApiError, api } from "@/lib/client"
-import { simulate, type SimResult } from "@/lib/sim"
+import { formatAbsorbHours, simulate, type SimResult } from "@/lib/sim"
 import { dayKey, formatDayLabel, formatHeader, formatTime } from "@/lib/time"
 import type { Exercise, Meal, PublicSettings } from "@/lib/types"
 
@@ -68,12 +68,6 @@ function poolChip(grams: number, max: number): string | null {
   return `${sign}${rounded}g (${pct}%)`
 }
 
-function absorbLabel(hours: number): string {
-  const rounded = Math.round(hours * 100) / 100
-  const text = rounded.toFixed(2).replace(/\.?0+$/, "")
-  return `消化 ${text} 小時`
-}
-
 function EffectLine({ row, sim }: { row: Exclude<Row, { type: "rest" }>; sim: SimResult }) {
   const meal = row.type === "meal" ? sim.effects.meals[row.meal.id] : undefined
   const exercise = row.type === "exercise" ? sim.effects.exercises[row.exercise.id] : undefined
@@ -81,7 +75,7 @@ function EffectLine({ row, sim }: { row: Exclude<Row, { type: "rest" }>; sim: Si
   if (!effect) return null
   const liver = poolChip(effect.liver, sim.liverMax)
   const muscle = poolChip(effect.muscle, sim.muscleMax)
-  const digest = meal ? absorbLabel(meal.absorbHours) : null
+  const digest = meal ? formatAbsorbHours(meal.absorbHours) : null
   if (!liver && !muscle && !digest) return null
   return (
     <p className="entry-deltas">

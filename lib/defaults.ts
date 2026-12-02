@@ -14,9 +14,12 @@ export const DEFAULT_COEFFICIENTS: Coefficients = {
   startMuscle: 1,
   warmupHours: 24,
   minMealsAfterEarliest: 2,
-  fatThresholdG: 10,
-  absorbHoursFat: 4,
-  absorbHoursLean: 3,
+  absorbBaseH: 2,
+  absorbKcalPerH: 250,
+  absorbFatRatio: 0.35,
+  absorbFatExtraH: 1,
+  absorbMinH: 2,
+  absorbMaxH: 8,
   restLiverFrac: 0.2,
   restMuscleFrac: 0.15,
   trainedMuscleFrac: 0.5,
@@ -25,7 +28,6 @@ export const DEFAULT_COEFFICIENTS: Coefficients = {
   muscleUptakeGPerKgH: 1.2,
   proteinGPerG: 0.17,
   proteinCarbBelowG: 20,
-  proteinHours: 8,
   liverDecayPerH: 0.055,
   failPerSet: 0.06,
   failBonus: 0.06,
@@ -65,9 +67,20 @@ export const COEFFICIENT_FIELDS: CoeffField[] = [
   frac("startMuscle", "起始肌糖比例", "1 代表 100%"),
   { key: "warmupHours", label: "開始估算前要累積的時數", min: 0, max: 24 * 365, step: "1" },
   { key: "minMealsAfterEarliest", label: "最早一筆之後至少要有的餐數", min: 0, max: 100, integer: true, step: "1" },
-  { key: "fatThresholdG", label: "拉長吸收時間的脂肪門檻（g）", min: 0, max: 500, step: "1" },
-  { key: "absorbHoursFat", label: "脂肪達標時碳水吸收時數", min: 0, max: 48, aboveZero: true, step: "0.5" },
-  { key: "absorbHoursLean", label: "脂肪未達標時碳水吸收時數", min: 0, max: 48, aboveZero: true, step: "0.5" },
+  { key: "absorbBaseH", label: "吸收基礎時數", hint: "熱量為 0 時的時數", min: 0, max: 48, step: "0.1" },
+  {
+    key: "absorbKcalPerH",
+    label: "每多 1 小時的熱量（kcal）",
+    hint: "250 代表每 250 kcal 多 1 小時",
+    min: 1,
+    max: 10000,
+    aboveZero: true,
+    step: "1",
+  },
+  frac("absorbFatRatio", "高脂肪熱量比例", "0.35 代表脂肪熱量佔 35% 以上就加時"),
+  { key: "absorbFatExtraH", label: "高脂肪額外時數", min: 0, max: 48, step: "0.1" },
+  { key: "absorbMinH", label: "吸收最短時數", min: 0, max: 48, step: "0.1" },
+  { key: "absorbMaxH", label: "吸收最長時數", min: 0, max: 48, step: "0.1" },
   frac("restLiverFrac", "休息時碳水進肝比例", "0.2 代表 20%"),
   frac("restMuscleFrac", "休息時碳水進肌比例", "0.15 代表 15%"),
   frac("trainedMuscleFrac", "重訓後碳水進肌比例", "0.5 代表 50%。進肝比例維持不變"),
@@ -83,7 +96,6 @@ export const COEFFICIENT_FIELDS: CoeffField[] = [
   },
   { key: "proteinGPerG", label: "蛋白質轉肝糖（g 葡萄糖 / g 蛋白質）", min: 0, max: 2, step: "0.01" },
   { key: "proteinCarbBelowG", label: "蛋白質轉換的碳水上限（g，低於此值才轉換）", min: 0, max: 500, step: "1" },
-  { key: "proteinHours", label: "蛋白質轉換時數", min: 0, max: 48, aboveZero: true, step: "0.5" },
   {
     key: "liverDecayPerH",
     label: "空腹肝糖每小時消耗比例",
@@ -131,9 +143,12 @@ export function sanitizeCoefficients(c: Coefficients): Coefficients {
   n.startMuscle = fracClamp(n.startMuscle, fallback.startMuscle)
   n.warmupHours = nonNeg(n.warmupHours, fallback.warmupHours)
   n.minMealsAfterEarliest = nonNeg(n.minMealsAfterEarliest, fallback.minMealsAfterEarliest)
-  n.fatThresholdG = nonNeg(n.fatThresholdG, fallback.fatThresholdG)
-  n.absorbHoursFat = positive(n.absorbHoursFat, fallback.absorbHoursFat)
-  n.absorbHoursLean = positive(n.absorbHoursLean, fallback.absorbHoursLean)
+  n.absorbBaseH = nonNeg(n.absorbBaseH, fallback.absorbBaseH)
+  n.absorbKcalPerH = positive(n.absorbKcalPerH, fallback.absorbKcalPerH)
+  n.absorbFatRatio = fracClamp(n.absorbFatRatio, fallback.absorbFatRatio)
+  n.absorbFatExtraH = nonNeg(n.absorbFatExtraH, fallback.absorbFatExtraH)
+  n.absorbMinH = nonNeg(n.absorbMinH, fallback.absorbMinH)
+  n.absorbMaxH = nonNeg(n.absorbMaxH, fallback.absorbMaxH)
   n.restLiverFrac = fracClamp(n.restLiverFrac, fallback.restLiverFrac)
   n.restMuscleFrac = fracClamp(n.restMuscleFrac, fallback.restMuscleFrac)
   n.trainedMuscleFrac = fracClamp(n.trainedMuscleFrac, fallback.trainedMuscleFrac)
@@ -142,7 +157,6 @@ export function sanitizeCoefficients(c: Coefficients): Coefficients {
   n.muscleUptakeGPerKgH = nonNeg(n.muscleUptakeGPerKgH, fallback.muscleUptakeGPerKgH)
   n.proteinGPerG = nonNeg(n.proteinGPerG, fallback.proteinGPerG)
   n.proteinCarbBelowG = nonNeg(n.proteinCarbBelowG, fallback.proteinCarbBelowG)
-  n.proteinHours = positive(n.proteinHours, fallback.proteinHours)
   n.liverDecayPerH = fracClamp(n.liverDecayPerH, fallback.liverDecayPerH)
   n.failPerSet = fracClamp(n.failPerSet, fallback.failPerSet)
   n.failBonus = fracClamp(n.failBonus, fallback.failBonus)
