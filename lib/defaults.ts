@@ -20,10 +20,10 @@ export const DEFAULT_COEFFICIENTS: Coefficients = {
   absorbFatExtraH: 1,
   absorbMinH: 2,
   absorbMaxH: 8,
-  restLiverFrac: 0.3,
-  fullMuscleLiverFrac: 0.4,
-  restMuscleFrac: 0.15,
-  trainedMuscleFrac: 0.5,
+  restLiverFrac: 0.2,
+  restKcalPerKgH: 1.2,
+  carbBurnFrac: 0.7,
+  restMuscleUptakeGPerKgH: 0.5,
   trainedWindowH: 48,
   cardioTriggerMin: 30,
   cardioWindowH: 24,
@@ -84,18 +84,31 @@ export const COEFFICIENT_FIELDS: CoeffField[] = [
   { key: "absorbFatExtraH", label: "高脂肪額外時數", min: 0, max: 48, step: "0.1" },
   { key: "absorbMinH", label: "吸收最短時數", min: 0, max: 48, step: "0.1" },
   { key: "absorbMaxH", label: "吸收最長時數", min: 0, max: 48, step: "0.1" },
-  frac("restLiverFrac", "休息時碳水進肝比例", "0.3 代表 30%"),
-  frac("fullMuscleLiverFrac", "肌肉滿時碳水進肝比例", "0.4 代表 40%"),
-  frac("restMuscleFrac", "休息時碳水進肌比例", "0.15 代表 15%"),
-  frac("trainedMuscleFrac", "重訓後碳水進肌比例", "0.5 代表 50%。重訓後 48 小時，或夠長的有氧之後"),
+  frac("restLiverFrac", "休息時碳水進肝比例", "0.2 代表 20%"),
+  {
+    key: "restKcalPerKgH",
+    label: "靜態每小時消耗（kcal/kg/h）",
+    hint: "不含運動，62kg × 1.2 ≈ 74 kcal/h",
+    min: 0,
+    max: 10,
+    step: "0.1",
+  },
+  frac("carbBurnFrac", "消化時燒碳水比例", "0.7 代表消化時先把靜態消耗的 70% 算成碳水"),
   { key: "trainedWindowH", label: "重訓後窗口（小時）", min: 0, max: 24 * 30, step: "1" },
   { key: "cardioTriggerMin", label: "觸發窗口的有氧分鐘數", min: 0, max: 1440, step: "1" },
   { key: "cardioWindowH", label: "有氧後窗口（小時）", min: 0, max: 24 * 30, step: "1" },
   { key: "liverUptakeGPerH", label: "肝糖吸收上限（g/h）", min: 0, max: 100, step: "0.1" },
   {
+    key: "restMuscleUptakeGPerKgH",
+    label: "休息時肌糖吸收上限（g/kg/h）",
+    min: 0,
+    max: 10,
+    step: "0.1",
+  },
+  {
     key: "muscleUptakeGPerKgH",
-    label: "肌糖吸收上限（g/kg/h）",
-    hint: "文獻範圍約 0.8–1.6",
+    label: "訓練後肌糖吸收上限（g/kg/h）",
+    hint: "文獻範圍約 0.8–1.6。重訓後 48 小時，或夠長的有氧之後",
     min: 0,
     max: 10,
     step: "0.1",
@@ -156,9 +169,9 @@ export function sanitizeCoefficients(c: Coefficients): Coefficients {
   n.absorbMinH = nonNeg(n.absorbMinH, fallback.absorbMinH)
   n.absorbMaxH = nonNeg(n.absorbMaxH, fallback.absorbMaxH)
   n.restLiverFrac = fracClamp(n.restLiverFrac, fallback.restLiverFrac)
-  n.fullMuscleLiverFrac = fracClamp(n.fullMuscleLiverFrac, fallback.fullMuscleLiverFrac)
-  n.restMuscleFrac = fracClamp(n.restMuscleFrac, fallback.restMuscleFrac)
-  n.trainedMuscleFrac = fracClamp(n.trainedMuscleFrac, fallback.trainedMuscleFrac)
+  n.restKcalPerKgH = nonNeg(n.restKcalPerKgH, fallback.restKcalPerKgH)
+  n.carbBurnFrac = fracClamp(n.carbBurnFrac, fallback.carbBurnFrac)
+  n.restMuscleUptakeGPerKgH = nonNeg(n.restMuscleUptakeGPerKgH, fallback.restMuscleUptakeGPerKgH)
   n.trainedWindowH = nonNeg(n.trainedWindowH, fallback.trainedWindowH)
   n.cardioTriggerMin = nonNeg(n.cardioTriggerMin, fallback.cardioTriggerMin)
   n.cardioWindowH = nonNeg(n.cardioWindowH, fallback.cardioWindowH)
@@ -201,8 +214,8 @@ export function mergeCoefficients(partial: unknown): Coefficients {
     const value = src[key]
     if (typeof value === "number" && Number.isFinite(value)) out[key] = value
   }
-  if (typeof src.restLiverFrac === "number" && Math.abs(src.restLiverFrac - 0.2) < 1e-9) {
-    out.restLiverFrac = 0.3
+  if (typeof src.restLiverFrac === "number" && Math.abs(src.restLiverFrac - 0.3) < 1e-9) {
+    out.restLiverFrac = 0.2
   }
   return sanitizeCoefficients(out)
 }

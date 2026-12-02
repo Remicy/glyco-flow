@@ -420,6 +420,12 @@ a { color: inherit; }
   background: rgba(62, 203, 255, 0.16);
 }
 
+.delta.fat {
+  color: #b7b1a4;
+  background: rgba(255, 255, 255, 0.06);
+  font-weight: 500;
+}
+
 .delta.time,
 .delta.note {
   color: #c5cedd;

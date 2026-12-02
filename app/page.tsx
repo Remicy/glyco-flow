@@ -59,6 +59,13 @@ function rowsOf(meals: Meal[], exercises: Exercise[]): Row[] {
   return rows
 }
 
+function fatChip(grams: number): string | null {
+  if (!(grams > 0)) return null
+  const rounded = Math.round(grams)
+  if (rounded <= 0) return null
+  return `轉脂 ${rounded}g`
+}
+
 function poolChip(grams: number, max: number): string | null {
   if (!Number.isFinite(grams)) return null
   const rounded = Math.sign(grams) * Math.round(Math.abs(grams))
@@ -76,12 +83,14 @@ function EffectLine({ row, sim }: { row: Exclude<Row, { type: "rest" }>; sim: Si
   const liver = poolChip(effect.liver, sim.liverMax)
   const muscle = poolChip(effect.muscle, sim.muscleMax)
   const digest = meal ? formatAbsorbHours(meal.absorbHours) : null
-  if (!liver && !muscle && !digest) return null
+  const fat = meal ? fatChip(meal.fatG) : null
+  if (!liver && !muscle && !digest && !fat) return null
   return (
     <p className="entry-deltas">
       {liver && <span className="delta liver">{liver} 肝</span>}
       {muscle && <span className="delta muscle">{muscle} 肌</span>}
       {digest && <span className="delta time">{digest}</span>}
+      {fat && <span className="delta fat">{fat}</span>}
     </p>
   )
 }
