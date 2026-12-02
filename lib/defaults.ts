@@ -22,7 +22,9 @@ export const DEFAULT_COEFFICIENTS: Coefficients = {
   absorbMaxH: 8,
   restLiverFrac: 0.2,
   restKcalPerKgH: 1.2,
-  carbBurnFrac: 0.7,
+  carbBurnShareMin: 0.3,
+  carbBurnShareMax: 0.8,
+  baseBurnRemainFrac: 0.6,
   restMuscleUptakeGPerKgH: 0.5,
   trainedWindowH: 48,
   cardioTriggerMin: 30,
@@ -32,6 +34,8 @@ export const DEFAULT_COEFFICIENTS: Coefficients = {
   proteinGPerG: 0.17,
   proteinCarbBelowG: 20,
   liverDecayPerH: 0.055,
+  digestGlucoseThresholdGPerH: 5,
+  proteinGlucoseFrac: 0.5,
   failPerSet: 0.06,
   failBonus: 0.06,
   normalPerSet: 0.03,
@@ -93,7 +97,9 @@ export const COEFFICIENT_FIELDS: CoeffField[] = [
     max: 10,
     step: "0.1",
   },
-  frac("carbBurnFrac", "消化時燒碳水比例", "0.7 代表消化時先把靜態消耗的 70% 算成碳水"),
+  frac("carbBurnShareMin", "消化時燒碳水比例下限", "0.3。一餐的碳水熱量佔比再低，也至少先燒靜態消耗的 30%"),
+  frac("carbBurnShareMax", "消化時燒碳水比例上限", "0.8。佔比再高，這一輪也最多先燒 80%"),
+  frac("baseBurnRemainFrac", "先燒剩餘碳水的上限", "0.6 代表扣掉進肝之後，每一步最多先燒掉 60%，其餘先留給肌肉"),
   { key: "trainedWindowH", label: "重訓後窗口（小時）", min: 0, max: 24 * 30, step: "1" },
   { key: "cardioTriggerMin", label: "觸發窗口的有氧分鐘數", min: 0, max: 1440, step: "1" },
   { key: "cardioWindowH", label: "有氧後窗口（小時）", min: 0, max: 24 * 30, step: "1" },
@@ -123,6 +129,15 @@ export const COEFFICIENT_FIELDS: CoeffField[] = [
     max: 1,
     step: "0.001",
   },
+  {
+    key: "digestGlucoseThresholdGPerH",
+    label: "消化時停掉肝糖消耗的門檻（g/h）",
+    hint: "吸收的葡萄糖達到 5 g/h 就不扣。用碳水，加上蛋白質乘上下面的比例，再除以吸收時數。",
+    min: 0,
+    max: 100,
+    step: "0.1",
+  },
+  frac("proteinGlucoseFrac", "蛋白質折合葡萄糖比例", "0.5 代表每小時吸收的蛋白質先乘 0.5，再跟碳水相加"),
   frac("failPerSet", "力竭時每組消耗比例", "0.06 代表 6%。0 組一定是 0，不加力竭加成"),
   frac("failBonus", "力竭額外消耗比例"),
   frac("normalPerSet", "非力竭每組消耗比例", "0.03 代表 3%"),
@@ -170,7 +185,14 @@ export function sanitizeCoefficients(c: Coefficients): Coefficients {
   n.absorbMaxH = nonNeg(n.absorbMaxH, fallback.absorbMaxH)
   n.restLiverFrac = fracClamp(n.restLiverFrac, fallback.restLiverFrac)
   n.restKcalPerKgH = nonNeg(n.restKcalPerKgH, fallback.restKcalPerKgH)
-  n.carbBurnFrac = fracClamp(n.carbBurnFrac, fallback.carbBurnFrac)
+  n.carbBurnShareMin = fracClamp(n.carbBurnShareMin, fallback.carbBurnShareMin)
+  n.carbBurnShareMax = fracClamp(n.carbBurnShareMax, fallback.carbBurnShareMax)
+  if (n.carbBurnShareMin > n.carbBurnShareMax) {
+    const swap = n.carbBurnShareMin
+    n.carbBurnShareMin = n.carbBurnShareMax
+    n.carbBurnShareMax = swap
+  }
+  n.baseBurnRemainFrac = fracClamp(n.baseBurnRemainFrac, fallback.baseBurnRemainFrac)
   n.restMuscleUptakeGPerKgH = nonNeg(n.restMuscleUptakeGPerKgH, fallback.restMuscleUptakeGPerKgH)
   n.trainedWindowH = nonNeg(n.trainedWindowH, fallback.trainedWindowH)
   n.cardioTriggerMin = nonNeg(n.cardioTriggerMin, fallback.cardioTriggerMin)
@@ -180,6 +202,8 @@ export function sanitizeCoefficients(c: Coefficients): Coefficients {
   n.proteinGPerG = nonNeg(n.proteinGPerG, fallback.proteinGPerG)
   n.proteinCarbBelowG = nonNeg(n.proteinCarbBelowG, fallback.proteinCarbBelowG)
   n.liverDecayPerH = fracClamp(n.liverDecayPerH, fallback.liverDecayPerH)
+  n.digestGlucoseThresholdGPerH = nonNeg(n.digestGlucoseThresholdGPerH, fallback.digestGlucoseThresholdGPerH)
+  n.proteinGlucoseFrac = fracClamp(n.proteinGlucoseFrac, fallback.proteinGlucoseFrac)
   n.failPerSet = fracClamp(n.failPerSet, fallback.failPerSet)
   n.failBonus = fracClamp(n.failBonus, fallback.failBonus)
   n.normalPerSet = fracClamp(n.normalPerSet, fallback.normalPerSet)

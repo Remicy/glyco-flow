@@ -6,7 +6,7 @@ import { GlycogenBubble } from "@/components/bubbles"
 import { Cog, Mark, SquarePenIcon, TrashIcon } from "@/components/icons"
 import { EntrySheet, type SheetState } from "@/components/sheets"
 import { ApiError, api } from "@/lib/client"
-import { formatAbsorbHours, simulate, type SimResult } from "@/lib/sim"
+import { formatAbsorbHours, mealSettlements, simulate, type SimResult } from "@/lib/sim"
 import { dayKey, formatDayLabel, formatHeader, formatTime } from "@/lib/time"
 import type { Exercise, Meal, PublicSettings } from "@/lib/types"
 
@@ -16,6 +16,18 @@ type Row =
   | { key: string; at: number; iso: string; type: "meal"; meal: Meal }
   | { key: string; at: number; iso: string; type: "exercise"; exercise: Exercise }
   | { key: string; at: number; iso: string; type: "rest"; label: string | null; note: string | null }
+  | {
+      key: string
+      at: number
+      iso: string
+      type: "settle"
+      name: string
+      liverCarbG: number
+      muscleG: number
+      burnG: number
+      fatG: number
+      proteinLiverG: number
+    }
 
 function pretty(n: number): string {
   if (Number.isInteger(n)) return String(n)
@@ -23,24 +35,50 @@ function pretty(n: number): string {
   return String(rounded)
 }
 
-function withResting(rows: Row[], sim: SimResult | null, show: boolean): Row[] {
-  if (!sim || !show) return rows
+function wholeGrams(grams: number): string {
+  const rounded = Math.round(grams)
+  return Number.isFinite(rounded) ? String(rounded) : "0"
+}
+
+function signedGrams(grams: number): string {
+  const rounded = Math.round(grams)
+  if (!Number.isFinite(rounded) || rounded === 0) return "0"
+  return rounded > 0 ? `+${rounded}` : String(rounded)
+}
+
+function withDerived(rows: Row[], meals: Meal[], sim: SimResult | null, showBasal: boolean, now: number): Row[] {
+  if (!sim) return rows
   const extra: Row[] = []
-  for (const hour of sim.effects.resting) {
-    const label = poolChip(hour.liver, sim.liverMax)
+  if (showBasal) {
+    for (const hour of sim.effects.resting) {
+      const label = poolChip(hour.liver, sim.liverMax)
+      extra.push({
+        key: `rest:${hour.at}`,
+        at: hour.at,
+        iso: new Date(hour.at).toISOString(),
+        type: "rest",
+        label,
+        note: label ? null : hour.digesting ? "消化中，不扣肝糖" : "肝糖已接近見底",
+      })
+    }
+  }
+  for (const item of mealSettlements(meals, sim.effects.meals, now)) {
     extra.push({
-      key: `rest:${hour.at}`,
-      at: hour.at,
-      iso: new Date(hour.at).toISOString(),
-      type: "rest",
-      label,
-      note: label ? null : hour.digesting ? "消化中，不扣肝糖" : "肝糖已接近見底",
+      key: `settle:${item.mealId}`,
+      at: item.at,
+      iso: new Date(item.at).toISOString(),
+      type: "settle",
+      name: item.name,
+      liverCarbG: item.liverCarbG,
+      muscleG: item.muscleG,
+      burnG: item.burnG,
+      fatG: item.fatG,
+      proteinLiverG: item.proteinLiverG,
     })
   }
   if (extra.length === 0) return rows
-  return [...rows, ...extra].sort(
-    (a, b) => b.at - a.at || Number(a.type === "rest") - Number(b.type === "rest") || b.key.localeCompare(a.key),
-  )
+  const rank = (row: Row) => (row.type === "meal" || row.type === "exercise" ? 0 : row.type === "settle" ? 1 : 2)
+  return [...rows, ...extra].sort((a, b) => b.at - a.at || rank(a) - rank(b) || b.key.localeCompare(a.key))
 }
 
 function rowsOf(meals: Meal[], exercises: Exercise[]): Row[] {
@@ -75,7 +113,7 @@ function poolChip(grams: number, max: number): string | null {
   return `${sign}${rounded}g (${pct}%)`
 }
 
-function EffectLine({ row, sim }: { row: Exclude<Row, { type: "rest" }>; sim: SimResult }) {
+function EffectLine({ row, sim }: { row: Extract<Row, { type: "meal" | "exercise" }>; sim: SimResult }) {
   const meal = row.type === "meal" ? sim.mealChips[row.meal.id] : undefined
   const exercise = row.type === "exercise" ? sim.effects.exercises[row.exercise.id] : undefined
   const effect = meal ?? exercise
@@ -157,8 +195,8 @@ export default function HomePage() {
 
   const rows = useMemo(() => (data ? rowsOf(data.meals, data.exercises) : []), [data])
   const shown = useMemo(
-    () => withResting(rows, sim, data?.settings.showBasalRows !== false),
-    [rows, sim, data],
+    () => withDerived(rows, data?.meals ?? [], sim, data?.settings.showBasalRows !== false, now),
+    [rows, sim, data, now],
   )
   const groups = useMemo(() => {
     const out: { key: string; label: string; rows: Row[] }[] = []
@@ -275,6 +313,30 @@ export default function HomePage() {
               <section key={group.key}>
                 <h3 className="day">{group.label}</h3>
                 {group.rows.map((row) => {
+                  if (row.type === "settle") {
+                    const protein = Math.round(row.proteinLiverG)
+                    return (
+                      <article key={row.key} className="entry settle">
+                        <div>
+                          <div className="entry-top">
+                            <span className="entry-time">{formatTime(row.iso)}</span>
+                            <span className="entry-kind" style={{ ["--kind" as string]: "#c8c2b4" }}>
+                              消化結算（{row.name}）
+                            </span>
+                          </div>
+                          <p className="entry-deltas">
+                            <span className="delta liver">肝糖 {signedGrams(row.liverCarbG)} g</span>
+                            <span className="delta muscle">肌糖 {signedGrams(row.muscleG)} g</span>
+                            <span className="delta burn">燒掉 {wholeGrams(row.burnG)} g</span>
+                            <span className="delta tofat">轉脂 {wholeGrams(row.fatG)} g</span>
+                            {protein !== 0 && (
+                              <span className="delta note">其中蛋白質轉肝糖 {signedGrams(row.proteinLiverG)} g</span>
+                            )}
+                          </p>
+                        </div>
+                      </article>
+                    )
+                  }
                   if (row.type === "rest") {
                     return (
                       <article key={row.key} className="entry basal">

@@ -43,8 +43,12 @@ export type Coefficients = {
   restLiverFrac: number
   /** Resting kcal per kg per hour, exercise not included. Default 1.2. */
   restKcalPerKgH: number
-  /** Share of that resting burn covered by carbs while a meal is absorbing. Default 0.7. */
-  carbBurnFrac: number
+  /** Lowest carb-kcal share used as that meal's burn fraction. Default 0.3. */
+  carbBurnShareMin: number
+  /** Highest carb-kcal share used as that meal's burn fraction. Default 0.8. */
+  carbBurnShareMax: number
+  /** Base burn cannot take more than this share of carbs left after the liver. Default 0.6. */
+  baseBurnRemainFrac: number
   /** Muscle uptake at rest, g per kg per hour. Default 0.5. */
   restMuscleUptakeGPerKgH: number
   trainedWindowH: number
@@ -58,6 +62,10 @@ export type Coefficients = {
   proteinCarbBelowG: number
   /** Fraction of current liver removed per fasting hour. 0.055 removes 5.5%. */
   liverDecayPerH: number
+  /** Absorbed glucose, in g/h, that fully pauses liver decay. Default 5. */
+  digestGlucoseThresholdGPerH: number
+  /** Protein absorption counted toward that glucose rate. Default 0.5. */
+  proteinGlucoseFrac: number
   failPerSet: number
   failBonus: number
   normalPerSet: number

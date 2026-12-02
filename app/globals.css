@@ -369,7 +369,9 @@ a { color: inherit; }
 
 .entry-kind { font-weight: 600; }
 
-.entry.basal { padding: 8px 0; }
+.entry.basal,
+.entry.settle { padding: 8px 0; }
+.entry.settle .entry-kind { color: #c8c2b4; font-weight: 600; }
 .entry.basal .entry-time,
 .entry.basal .entry-kind {
   color: #7f8798;
@@ -424,6 +426,16 @@ a { color: inherit; }
   color: #b7b1a4;
   background: rgba(255, 255, 255, 0.06);
   font-weight: 500;
+}
+
+.delta.burn {
+  color: var(--ok);
+  background: rgba(141, 255, 192, 0.16);
+}
+
+.delta.tofat {
+  color: #ffb1b8;
+  background: rgba(255, 109, 122, 0.2);
 }
 
 .delta.time,

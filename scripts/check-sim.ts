@@ -1,6 +1,6 @@
 import { COEFFICIENT_FIELDS, coefficientKeys, defaultSettings, mergeCoefficients } from "../lib/defaults"
 import { parseSettings } from "../lib/validate"
-import { absorbHoursOf, formatAbsorbHours, pickSuggestion, simulate, SUGGEST, type SimResult } from "../lib/sim"
+import { absorbHoursOf, formatAbsorbHours, mealSettlements, pickSuggestion, simulate, SUGGEST, type MealEffect, type SimResult } from "../lib/sim"
 import { fromTaipeiInput, toTaipeiInput } from "../lib/time"
 import type { Exercise, Meal, PublicSettings } from "../lib/types"
 
@@ -15,6 +15,11 @@ function near(actual: number, expected: number, eps: number, label: string) {
 
 function assert(cond: boolean, label: string) {
   if (!cond) throw new Error(label)
+}
+
+function assertCarbBalance(effect: MealEffect, carbs: number, label: string) {
+  const carbLiver = effect.liver - effect.liverProteinG
+  near(carbLiver + effect.muscle + effect.burnG + effect.fatG, carbs, 0.5, label)
 }
 
 let seq = 0
@@ -218,6 +223,9 @@ function checkMeals() {
     force: true,
   })
   near(blocked.liver, 67, 1e-2, "20g carbs blocks protein")
+  const blockedEffect = Object.values(blocked.effects.meals)[0]
+  near(blockedEffect.liverProteinG, 0, 1e-6, "20g carbs blocks the protein liver note")
+  assertCarbBalance(blockedEffect, 20, "blocked protein meal still conserves its carbs")
 
   const both = run({
     meals: [meal(T0, { protein: 100, carbs: 19 })],
@@ -225,6 +233,9 @@ function checkMeals() {
     force: true,
   })
   near(both.liver, 63 + 3.8 + 17, 1e-2, "19g carbs still converts protein across the same window")
+  const bothEffect = Object.values(both.effects.meals)[0]
+  near(bothEffect.liverProteinG, 17, 0.05, "19g meal credits protein glucose separately")
+  assertCarbBalance(bothEffect, 19, "19g carb parts stay separate from protein glucose")
 
   const open = run({
     meals: [meal(T0, { carbs: 100 })],
@@ -233,7 +244,8 @@ function checkMeals() {
     force: true,
   })
   const openHours = hoursOf({ carbs: 100 })
-  const openBurn = ((70 * 1.2 * 0.7) / 4) * openHours
+  const openBudget = ((70 * 1.2) / 4) * openHours * 0.8
+  const openBurn = Math.min(openBudget, 0.6 * 80)
   near(open.liver, 83, 0.05, "trained meal still sends 20% to the liver")
   near(open.upper, open.upperMax, 1e-3, "full upper pool gets nothing")
   near(open.lower, open.lowerMax * 0.5 + (100 - 20 - openBurn), 0.2, "leftover carbs refill the open lower pool")
@@ -307,7 +319,15 @@ function checkFastAndFull() {
   assert(merged.absorbBaseH === 2 && merged.absorbKcalPerH === 250, "missing absorption keys use defaults")
   assert(merged.absorbMinH === 2 && merged.absorbMaxH === 8, "missing clamp keys use defaults")
   assert(merged.restLiverFrac === 0.2, "missing liver share stays at 20%")
-  assert(merged.restKcalPerKgH === 1.2 && merged.carbBurnFrac === 0.7, "missing burn keys use defaults")
+  assert(merged.restKcalPerKgH === 1.2, "missing rest expenditure uses the default")
+  assert(merged.carbBurnShareMin === 0.3 && merged.carbBurnShareMax === 0.8, "missing burn clamps use defaults")
+  assert(merged.baseBurnRemainFrac === 0.6, "missing base-burn cap uses the default")
+  const droppedBurn = mergeCoefficients({ carbBurnFrac: 0.7 })
+  assert(!("carbBurnFrac" in droppedBurn), "the old fixed burn fraction is dropped")
+  assert(droppedBurn.carbBurnShareMin === 0.3 && droppedBurn.baseBurnRemainFrac === 0.6, "dropping the old fraction keeps the new defaults")
+  assert(merged.digestGlucoseThresholdGPerH === 5 && merged.proteinGlucoseFrac === 0.5, "missing glucose-decay keys use defaults")
+  assert(mergeCoefficients({ digestGlucoseThresholdGPerH: 8, proteinGlucoseFrac: 0.25 }).digestGlucoseThresholdGPerH === 8, "a custom glucose threshold stays")
+  assert(mergeCoefficients({ proteinGlucoseFrac: 0.25 }).proteinGlucoseFrac === 0.25, "a custom protein glucose factor stays")
   assert(merged.restMuscleUptakeGPerKgH === 0.5, "missing rest muscle cap uses the default")
   assert(merged.cardioTriggerMin === 30 && merged.cardioWindowH === 24, "missing cardio window uses the defaults")
   assert(!("restMuscleFrac" in merged) && !("trainedMuscleFrac" in merged), "old muscle-share keys are dropped")
@@ -466,6 +486,8 @@ function checkEffects() {
     force: true,
   })
   near(protein.effects.meals.pro.liver, 17, 1e-2, "protein glucose credited to the meal")
+  near(protein.effects.meals.pro.liverProteinG, 17, 1e-2, "protein glucose is tracked apart from carb liver")
+  assertCarbBalance(protein.effects.meals.pro, 0, "protein-only meal conserves zero carbs")
   near(protein.effects.meals.pro.absorbHours, 3.6, 1e-9, "protein uses the meal window, not 8h")
   const earlyProtein = run({ meals: [meal(T0, { id: "pro", protein: 100 })], now: T0 + 1.8 * H, force: true })
   near(earlyProtein.effects.meals.pro.liver, 8.5, 1e-2, "protein glucose is spread across the meal window")
@@ -547,13 +569,14 @@ function checkShares() {
     now: T0 + hours60 * H,
     force: true,
   })
-  const burn60 = ((62 * 1.2 * 0.7) / 4) * hours60
+  const burn60 = Math.min(((62 * 1.2) / 4) * hours60 * 0.8, 0.6 * 48)
   const chip = rest.effects.meals.rest
   near(chip.liver, 12, 0.2, "60g carbs at rest send about 12g to the liver")
-  near(chip.burnG, burn60, 0.2, "62kg burns about 39g over the 60g meal")
-  near(chip.muscle, 60 - 12 - burn60, 0.2, "60g carbs at rest leave about 9g for muscle")
+  near(chip.burnG, burn60, 0.2, "62kg pure carbs burn at most 60% of what is left after the liver")
+  near(chip.muscle, 60 - 12 - burn60, 0.2, "60g carbs at rest send the rest to muscle")
   near(chip.fatG, 0, 1e-6, "60g carbs at rest store no fat")
   near(chip.liver + chip.burnG + chip.muscle + chip.fatG, 60, 0.05, "60g meal conserves its carbs")
+  assertCarbBalance(chip, 60, "60g carb liver, muscle, burn and fat sum to the carbs")
   near(hours60, 3, 0.1, "60g digestion is about 3 hours")
 
   const openLiver = settings({ coefficients: { ...defaultSettings().coefficients, startLiver: 0 } })
@@ -576,6 +599,40 @@ function checkShares() {
     force: true,
   })
   assert(feast.effects.meals.feast.fatG > 0, "a 280g meal with a nearly full muscle stores some fat")
+  near(feast.effects.meals.feast.liver, 27, 0.5, "280g liver credit stops at the remaining room")
+  assertCarbBalance(feast.effects.meals.feast, 280, "280g carb parts sum to the carbs")
+
+  const siuMeal = { carbs: 100, protein: 35, fat: 40 }
+  const siuHours = hoursOf(siuMeal)
+  const siuShare = (4 * 100) / (4 * 35 + 4 * 100 + 9 * 40)
+  const siuFrac = Math.min(0.8, Math.max(0.3, siuShare))
+  const siu = run({
+    meals: [meal(T0, { id: "siu", ...siuMeal })],
+    settings: light,
+    now: T0 + siuHours * H,
+    force: true,
+  })
+  const siuBurn = Math.min(((62 * 1.2) / 4) * siuHours * siuFrac, 0.6 * 80)
+  const siuChip = siu.effects.meals.siu
+  near(siuChip.liver, 20, 0.4, "siu mei sends about 20g to the liver")
+  near(siuChip.burnG, siuBurn, 0.4, "siu mei burns about 47g")
+  near(siuChip.muscle, 80 - siuBurn, 0.4, "siu mei stores about 33g in muscle")
+  near(siuChip.fatG, 0, 1e-6, "siu mei with empty muscle stores no fat")
+  near(siuChip.liver + siuChip.burnG + siuChip.muscle + siuChip.fatG, 100, 0.05, "siu mei conserves its carbs")
+  assertCarbBalance(siuChip, 100, "siu mei carb parts sum to the carbs")
+  const siuLogged = meal(T0, { id: "siu", note: "燒臘", ...siuMeal })
+  const siuOpen = run({
+    meals: [siuLogged],
+    settings: light,
+    now: T0 + siuHours * H - 60_000,
+    force: true,
+  })
+  assert(mealSettlements([siuLogged], siuOpen.effects.meals, T0 + siuHours * H - 60_000).length === 0, "an open siu mei window has no settlement")
+  const siuDone = mealSettlements([siuLogged], siu.effects.meals, T0 + siuHours * H)
+  assert(siuDone.length === 1 && siuDone[0].at === T0 + siuHours * H, "settlement sits at the window end")
+  assert(siuDone[0].name === "燒臘", "settlement uses the meal note")
+  near(siuDone[0].liverCarbG, 20, 0.4, "settlement liver is the carb part")
+  near(siuDone[0].proteinLiverG, 0, 1e-6, "siu mei protein does not become liver glucose")
 
   const emptyPools = settings({
     coefficients: { ...defaultSettings().coefficients, startLiver: 0, startMuscle: 0 },
@@ -606,8 +663,64 @@ function checkShares() {
     now: T0 + hours60 * H,
     force: true,
   })
-  near(pair.effects.meals.a.burnG, burn60 / 2, 0.3, "shared burn splits evenly across two equal meals")
-  near(pair.effects.meals.a.burnG + pair.effects.meals.b.burnG, burn60, 0.3, "two meals share one burn budget")
+  const pairBudget = ((62 * 1.2) / 4) * hours60 * 0.5 * 0.8
+  const pairBurn = Math.min(pairBudget, 0.6 * 48)
+  near(pair.effects.meals.a.burnG, pairBurn, 0.3, "shared burn splits evenly across two equal meals")
+  near(pair.effects.meals.a.burnG + pair.effects.meals.b.burnG, pairBurn * 2, 0.3, "two meals share one burn budget")
+}
+
+function checkDigestDecay() {
+  const butterHours = hoursOf({ fat: 20 })
+  const butter = run({
+    meals: [meal(T0, { id: "butter", fat: 20 })],
+    now: T0 + butterHours * H,
+    force: true,
+  })
+  const fast = run({
+    exercises: [ex(T0, { kind: "strength" })],
+    now: T0 + butterHours * H,
+    force: true,
+  })
+  near(butter.liver, 63 * Math.pow(1 - DECAY, butterHours), 1e-6, "butter coffee decays at the full fasting rate")
+  near(butter.liver, fast.liver, 1e-6, "butter coffee matches a fast of the same length")
+  const butterHour = butter.effects.resting.find((hour) => hour.at === T0 + H)
+  assert(!!butterHour && butterHour.digesting, "butter coffee hour stays marked as digestion")
+  near(butterHour.liver, -(63 * DECAY), 1e-6, "that digestion hour still removes a full 5.5%")
+
+  const slowCarbs = 4 / (1 - 2 / 62.5)
+  const slowHours = hoursOf({ carbs: slowCarbs })
+  near(slowCarbs / slowHours, 2, 1e-9, "the slow meal absorbs 2 g/h")
+  const slow = run({
+    meals: [meal(T0, { id: "slow", carbs: slowCarbs })],
+    now: T0 + slowHours * H,
+    force: true,
+  })
+  const stepH = 1 / 12
+  const k = DECAY * 0.6
+  let expected = 63
+  let left = slowHours
+  while (left > 1e-12) {
+    const dt = Math.min(stepH, left)
+    const loss = expected * (1 - Math.pow(1 - k, dt))
+    expected = expected + 0.4 * dt - loss
+    left -= dt
+  }
+  near(slow.liver, expected, 1e-6, "2 g/h glucose decays at 60% of the fasting rate")
+  assert(slow.liver > 63 * Math.pow(1 - DECAY, slowHours), "60% decay leaves more liver than a full fast")
+
+  const carbHours = hoursOf({ carbs: 60 })
+  const carb = run({
+    meals: [meal(T0, { id: "carb", carbs: 60 })],
+    now: T0 + carbHours * H,
+    force: true,
+  })
+  near(carb.liver, 75, 0.05, "60 g carbs add 12 g and do not decay during digestion")
+  for (const hour of [1, 2]) {
+    const row = carb.effects.resting.find((item) => item.at === T0 + hour * H)
+    assert(!!row && row.digesting, `60 g hour ${hour} is digesting`)
+    near(row.liver, 0, 1e-9, `60 g hour ${hour} removes no liver`)
+  }
+  near(carb.mealChips.carb.liver, carb.effects.meals.carb.liver, 1e-6, "60 g chip still matches the finished liver credit")
 }
 
 function checkAbsorbFormula() {
@@ -671,7 +784,7 @@ function checkSeries() {
 function checkIntegratedAdvice() {
   const result = run({ meals: [meal(T0), meal(T0 + H), meal(T0 + 2 * H)], now: T0 + 25 * H })
   assert(result.ready, "advice history ready")
-  near(result.liver, 63 * Math.pow(1 - DECAY, 21), 1e-2, "21h fast after three empty meals")
+  near(result.liver, 63 * Math.pow(1 - DECAY, 25), 1e-2, "empty meals do not pause liver decay")
   assert(result.suggestion.code === "liverLow", "low liver advice")
   assert(result.suggestion.text === SUGGEST.liverLow, "low liver copy")
 }
@@ -688,6 +801,7 @@ checkSuggestions()
 checkEffects()
 checkMealChips()
 checkShares()
+checkDigestDecay()
 checkAbsorbFormula()
 checkRestingHours()
 checkSeries()
