@@ -20,10 +20,13 @@ export const DEFAULT_COEFFICIENTS: Coefficients = {
   absorbFatExtraH: 1,
   absorbMinH: 2,
   absorbMaxH: 8,
-  restLiverFrac: 0.2,
+  restLiverFrac: 0.3,
+  fullMuscleLiverFrac: 0.4,
   restMuscleFrac: 0.15,
   trainedMuscleFrac: 0.5,
   trainedWindowH: 48,
+  cardioTriggerMin: 30,
+  cardioWindowH: 24,
   liverUptakeGPerH: 7,
   muscleUptakeGPerKgH: 1.2,
   proteinGPerG: 0.17,
@@ -81,10 +84,13 @@ export const COEFFICIENT_FIELDS: CoeffField[] = [
   { key: "absorbFatExtraH", label: "高脂肪額外時數", min: 0, max: 48, step: "0.1" },
   { key: "absorbMinH", label: "吸收最短時數", min: 0, max: 48, step: "0.1" },
   { key: "absorbMaxH", label: "吸收最長時數", min: 0, max: 48, step: "0.1" },
-  frac("restLiverFrac", "休息時碳水進肝比例", "0.2 代表 20%"),
+  frac("restLiverFrac", "休息時碳水進肝比例", "0.3 代表 30%"),
+  frac("fullMuscleLiverFrac", "肌肉滿時碳水進肝比例", "0.4 代表 40%"),
   frac("restMuscleFrac", "休息時碳水進肌比例", "0.15 代表 15%"),
-  frac("trainedMuscleFrac", "重訓後碳水進肌比例", "0.5 代表 50%。進肝比例維持不變"),
+  frac("trainedMuscleFrac", "重訓後碳水進肌比例", "0.5 代表 50%。重訓後 48 小時，或夠長的有氧之後"),
   { key: "trainedWindowH", label: "重訓後窗口（小時）", min: 0, max: 24 * 30, step: "1" },
+  { key: "cardioTriggerMin", label: "觸發窗口的有氧分鐘數", min: 0, max: 1440, step: "1" },
+  { key: "cardioWindowH", label: "有氧後窗口（小時）", min: 0, max: 24 * 30, step: "1" },
   { key: "liverUptakeGPerH", label: "肝糖吸收上限（g/h）", min: 0, max: 100, step: "0.1" },
   {
     key: "muscleUptakeGPerKgH",
@@ -150,9 +156,12 @@ export function sanitizeCoefficients(c: Coefficients): Coefficients {
   n.absorbMinH = nonNeg(n.absorbMinH, fallback.absorbMinH)
   n.absorbMaxH = nonNeg(n.absorbMaxH, fallback.absorbMaxH)
   n.restLiverFrac = fracClamp(n.restLiverFrac, fallback.restLiverFrac)
+  n.fullMuscleLiverFrac = fracClamp(n.fullMuscleLiverFrac, fallback.fullMuscleLiverFrac)
   n.restMuscleFrac = fracClamp(n.restMuscleFrac, fallback.restMuscleFrac)
   n.trainedMuscleFrac = fracClamp(n.trainedMuscleFrac, fallback.trainedMuscleFrac)
   n.trainedWindowH = nonNeg(n.trainedWindowH, fallback.trainedWindowH)
+  n.cardioTriggerMin = nonNeg(n.cardioTriggerMin, fallback.cardioTriggerMin)
+  n.cardioWindowH = nonNeg(n.cardioWindowH, fallback.cardioWindowH)
   n.liverUptakeGPerH = nonNeg(n.liverUptakeGPerH, fallback.liverUptakeGPerH)
   n.muscleUptakeGPerKgH = nonNeg(n.muscleUptakeGPerKgH, fallback.muscleUptakeGPerKgH)
   n.proteinGPerG = nonNeg(n.proteinGPerG, fallback.proteinGPerG)
@@ -191,6 +200,9 @@ export function mergeCoefficients(partial: unknown): Coefficients {
   for (const key of coefficientKeys()) {
     const value = src[key]
     if (typeof value === "number" && Number.isFinite(value)) out[key] = value
+  }
+  if (typeof src.restLiverFrac === "number" && Math.abs(src.restLiverFrac - 0.2) < 1e-9) {
+    out.restLiverFrac = 0.3
   }
   return sanitizeCoefficients(out)
 }

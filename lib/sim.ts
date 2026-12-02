@@ -259,9 +259,22 @@ function clampPools(state: Pools, caps: Caps) {
   state.lower = Math.min(caps.lowerMax, Math.max(0, state.lower))
 }
 
+function inTrainingWindow(
+  ex: { kind: string; at: number; durationMin?: number },
+  t: number,
+  c: Coefficients,
+): boolean {
+  if (!(ex.at <= t)) return false
+  const age = t - ex.at
+  if (ex.kind === "strength") return age <= c.trainedWindowH * HOUR
+  if (ex.kind === "other" && (ex.durationMin ?? 0) > c.cardioTriggerMin) {
+    return age <= c.cardioWindowH * HOUR
+  }
+  return false
+}
+
 function trainedAt(exercises: TimedExercise[], t: number, c: Coefficients): boolean {
-  const windowMs = c.trainedWindowH * HOUR
-  return exercises.some((ex) => ex.kind === "strength" && ex.at <= t && t - ex.at <= windowMs)
+  return exercises.some((ex) => inTrainingWindow(ex, t, c))
 }
 
 export function pickSuggestion(input: {
@@ -269,16 +282,14 @@ export function pickSuggestion(input: {
   liverMax: number
   muscle: number
   muscleMax: number
-  exercises: Array<{ kind: string; at: number }>
+  exercises: Array<{ kind: string; at: number; durationMin?: number }>
   now: number
   coefficients: Coefficients
 }): Suggestion {
   const c = input.coefficients
   const liverPct = input.liverMax > 0 ? input.liver / input.liverMax : 0
   const musclePct = input.muscleMax > 0 ? input.muscle / input.muscleMax : 0
-  const recent = input.exercises.some(
-    (ex) => ex.kind === "strength" && ex.at <= input.now && input.now - ex.at <= c.trainedWindowH * HOUR,
-  )
+  const recent = input.exercises.some((ex) => inTrainingWindow(ex, input.now, c))
   if (recent && musclePct < c.sugMuscleBelow) return { code: "train", text: SUGGEST.train }
   if (liverPct < c.sugLiverLow) return { code: "liverLow", text: SUGGEST.liverLow }
   if (liverPct <= c.sugLiverMid) return { code: "liverMid", text: SUGGEST.liverMid }
@@ -362,6 +373,9 @@ function replay(
     const dtH = (t1 - t0) / HOUR
     const mid = t0 + (t1 - t0) / 2
     const muscleFrac = trainedAt(exercises, mid, c) ? c.trainedMuscleFrac : c.restMuscleFrac
+    const muscleNow = state.upper + state.lower
+    const muscleFull = caps.muscleMax > 0 && muscleNow >= caps.muscleMax * 0.999
+    const liverFrac = muscleFull ? c.fullMuscleLiverFrac : c.restLiverFrac
     let desiredLiver = 0
     let desiredMuscle = 0
     const mealParts: Array<{ id: string; liver: number; muscle: number }> = []
@@ -376,7 +390,7 @@ function replay(
           mealProtein = meal.protein * c.proteinGPerG * (ovH / windowH)
         }
       }
-      const partLiver = mealCarb * c.restLiverFrac + mealProtein
+      const partLiver = mealCarb * liverFrac + mealProtein
       const partMuscle = mealCarb * muscleFrac
       desiredLiver += partLiver
       desiredMuscle += partMuscle

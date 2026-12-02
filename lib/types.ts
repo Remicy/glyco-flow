@@ -41,9 +41,15 @@ export type Coefficients = {
   absorbMinH: number
   absorbMaxH: number
   restLiverFrac: number
+  /** Carb share sent to the liver when muscle is already full. Default 0.4. */
+  fullMuscleLiverFrac: number
   restMuscleFrac: number
   trainedMuscleFrac: number
   trainedWindowH: number
+  /** Cardio longer than this opens the post-cardio muscle window. Default 30. */
+  cardioTriggerMin: number
+  /** Hours after a long cardio session that use the trained muscle share. Default 24. */
+  cardioWindowH: number
   liverUptakeGPerH: number
   muscleUptakeGPerKgH: number
   proteinGPerG: number
