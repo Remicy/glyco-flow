@@ -485,8 +485,11 @@ a { color: inherit; }
 
 .field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   margin-bottom: 12px;
+  min-width: 0;
+  max-width: 100%;
   font-size: 13px;
   color: var(--muted);
 }
@@ -499,6 +502,24 @@ a { color: inherit; }
   border-radius: 12px;
   padding: 12px;
   font-size: 16px;
+}
+
+/* iOS gives datetime-local an intrinsic min width that ignores width:100%. */
+.field input[type="datetime-local"] {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  -webkit-appearance: none;
+  appearance: none;
+  padding: 12px;
+}
+
+.field input[type="datetime-local"]::-webkit-date-and-time-value {
+  min-width: 0;
+  margin: 0;
+  text-align: left;
 }
 
 .field textarea { resize: vertical; min-height: 64px; }
