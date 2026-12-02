@@ -398,9 +398,9 @@ a { color: inherit; }
 
 .entry-kind { font-weight: 600; }
 
-.entry.basal,
-.entry.settle { padding: 8px 0; }
-.entry.settle .entry-kind { color: #c8c2b4; font-weight: 600; }
+.entry.basal { padding: 8px 0; }
+.entry.settle > div { min-width: 0; }
+.entry.settle .entry-detail { overflow-wrap: anywhere; }
 .entry.basal .entry-time,
 .entry.basal .entry-kind {
   color: #7f8798;

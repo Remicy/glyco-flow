@@ -354,10 +354,11 @@ export default function HomePage() {
                         <div>
                           <div className="entry-top">
                             <span className="entry-time">{formatTime(row.iso)}</span>
-                            <span className="entry-kind" style={{ ["--kind" as string]: "#c8c2b4" }}>
-                              消化結算（{row.name}）
+                            <span className="entry-kind" style={{ ["--kind" as string]: "#ff4d57" }}>
+                              消化結算
                             </span>
                           </div>
+                          <p className="entry-detail">{row.name}</p>
                           <p className="entry-deltas">
                             <span className="delta liver">肝糖 {signedGrams(row.liverCarbG)} g</span>
                             <span className="delta muscle">肌糖 {signedGrams(row.muscleG)} g</span>
