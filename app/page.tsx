@@ -148,7 +148,7 @@ function StatsCard({ sim, now }: { sim: SimResult; now: number }) {
     )
   }
   const water = glycogenWaterKg(sim.liver, sim.muscle).toFixed(2)
-  const kcal = Math.round(recentFatGrams(sim.effects.toFatByDay, now) * 4)
+  const kcal = Math.round(recentFatGrams(sim.effects.toFatByDay, now) * 3)
   const kg = (kcal / 7700).toFixed(2)
   return (
     <section className="stats" aria-label="糖原儲水與轉脂">

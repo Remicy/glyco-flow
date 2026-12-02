@@ -795,9 +795,9 @@ function checkHomeStats() {
     noon,
   )
   near(grams, 11.5, 1e-9, "seven Taipei days include today and drop the eighth")
-  const kcal = Math.round(grams * 4)
-  near(kcal, 46, 1e-9, "seven-day fat becomes kcal at 4 kcal per gram")
-  near(kcal / 7700, 46 / 7700, 1e-12, "those kcal become kilograms at 7700 kcal per kg")
+  const kcal = Math.round(grams * 3)
+  near(kcal, 35, 1e-9, "seven-day fat becomes kcal at 3 kcal per gram")
+  near(kcal / 7700, 35 / 7700, 1e-12, "those kcal become kilograms at 7700 kcal per kg")
 }
 
 function checkIntegratedAdvice() {
