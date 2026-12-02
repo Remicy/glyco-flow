@@ -1,5 +1,5 @@
 import { mergeCoefficients } from "./defaults"
-import { dayKey } from "./time"
+import { addCalendarDays, dayKey } from "./time"
 import type { Coefficients, Exercise, Meal, PublicSettings } from "./types"
 
 /**
@@ -258,6 +258,24 @@ export function mealSettlements(meals: Meal[], effects: Record<string, MealEffec
     })
   }
   return out
+}
+
+/** Glycogen-bound water, kilograms. Three grams of water per gram of glycogen. */
+export function glycogenWaterKg(liverG: number, muscleG: number): number {
+  const grams = Math.max(0, liverG) + Math.max(0, muscleG)
+  return (grams * 3) / 1000
+}
+
+/** Carb-to-fat grams on the Taipei day of `now` and the previous six days. */
+export function recentFatGrams(toFatByDay: Record<string, number>, now: number, days = 7): number {
+  if (!(days > 0) || !Number.isFinite(now)) return 0
+  const today = dayKey(new Date(now).toISOString())
+  let sum = 0
+  for (let ago = 0; ago < days; ago += 1) {
+    const grams = toFatByDay[addCalendarDays(today, -ago)]
+    if (grams > 0) sum += grams
+  }
+  return sum
 }
 
 export function formatAbsorbHours(hours: number): string {

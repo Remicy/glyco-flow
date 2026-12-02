@@ -1,6 +1,6 @@
 import { COEFFICIENT_FIELDS, coefficientKeys, defaultSettings, mergeCoefficients } from "../lib/defaults"
 import { parseSettings } from "../lib/validate"
-import { absorbHoursOf, formatAbsorbHours, mealSettlements, pickSuggestion, simulate, SUGGEST, type MealEffect, type SimResult } from "../lib/sim"
+import { absorbHoursOf, formatAbsorbHours, glycogenWaterKg, mealSettlements, pickSuggestion, recentFatGrams, simulate, SUGGEST, type MealEffect, type SimResult } from "../lib/sim"
 import { fromTaipeiInput, toTaipeiInput } from "../lib/time"
 import type { Exercise, Meal, PublicSettings } from "../lib/types"
 
@@ -781,6 +781,25 @@ function checkSeries() {
   assert(hidden.series.length === 0, "short history has no series")
 }
 
+function checkHomeStats() {
+  near(glycogenWaterKg(90, 450), 1.62, 1e-12, "full pools hold 1.62 kg of water")
+  near(glycogenWaterKg(10, 5), 0.045, 1e-12, "water is three grams per glycogen gram")
+  const noon = Date.parse("2026-01-07T04:00:00.000Z")
+  const grams = recentFatGrams(
+    {
+      "2025-12-31": 99,
+      "2026-01-01": 10,
+      "2026-01-07": 1.5,
+      "2026-01-08": 4,
+    },
+    noon,
+  )
+  near(grams, 11.5, 1e-9, "seven Taipei days include today and drop the eighth")
+  const kcal = Math.round(grams * 4)
+  near(kcal, 46, 1e-9, "seven-day fat becomes kcal at 4 kcal per gram")
+  near(kcal / 7700, 46 / 7700, 1e-12, "those kcal become kilograms at 7700 kcal per kg")
+}
+
 function checkIntegratedAdvice() {
   const result = run({ meals: [meal(T0), meal(T0 + H), meal(T0 + 2 * H)], now: T0 + 25 * H })
   assert(result.ready, "advice history ready")
@@ -803,6 +822,7 @@ checkMealChips()
 checkShares()
 checkDigestDecay()
 checkAbsorbFormula()
+checkHomeStats()
 checkRestingHours()
 checkSeries()
 checkIntegratedAdvice()

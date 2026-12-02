@@ -6,7 +6,7 @@ import { GlycogenBubble } from "@/components/bubbles"
 import { Cog, Mark, SquarePenIcon, TrashIcon } from "@/components/icons"
 import { EntrySheet, type SheetState } from "@/components/sheets"
 import { ApiError, api } from "@/lib/client"
-import { formatAbsorbHours, mealSettlements, simulate, type SimResult } from "@/lib/sim"
+import { formatAbsorbHours, glycogenWaterKg, mealSettlements, recentFatGrams, simulate, type SimResult } from "@/lib/sim"
 import { dayKey, formatDayLabel, formatHeader, formatTime } from "@/lib/time"
 import type { Exercise, Meal, PublicSettings } from "@/lib/types"
 
@@ -130,6 +130,39 @@ function EffectLine({ row, sim }: { row: Extract<Row, { type: "meal" | "exercise
       {digest && <span className="delta time">{digest}</span>}
       {fat && <span className="delta fat">{fat}</span>}
     </p>
+  )
+}
+
+function StatsCard({ sim, now }: { sim: SimResult; now: number }) {
+  if (!sim.ready) {
+    return (
+      <section className="stats" aria-label="糖原儲水與轉脂">
+        <p className="stat-line">
+          <span className="stat-label">糖原儲水</span> <span className="stat-value">資料不足</span>
+        </p>
+        <p className="stat-line">
+          <span className="stat-label">七天轉脂總量</span> <span className="stat-value">資料不足</span>
+        </p>
+        <p className="stat-note">僅計碳水轉脂</p>
+      </section>
+    )
+  }
+  const water = glycogenWaterKg(sim.liver, sim.muscle).toFixed(2)
+  const kcal = Math.round(recentFatGrams(sim.effects.toFatByDay, now) * 4)
+  const kg = (kcal / 7700).toFixed(2)
+  return (
+    <section className="stats" aria-label="糖原儲水與轉脂">
+      <p className="stat-line">
+        <span className="stat-label">糖原儲水</span> <span className="stat-value">{water} kg</span>
+      </p>
+      <p className="stat-line">
+        <span className="stat-label">七天轉脂總量</span>{" "}
+        <span className="stat-value">
+          {kcal} 卡 (約 {kg} KG)
+        </span>
+      </p>
+      <p className="stat-note">僅計碳水轉脂</p>
+    </section>
   )
 }
 
@@ -306,6 +339,7 @@ export default function HomePage() {
                 記錄運動
               </button>
             </div>
+            <StatsCard sim={sim} now={now} />
             {banner && <p className="form-error">{banner}</p>}
             <div className="records">
             {rows.length === 0 && <p className="empty">還沒有紀錄。先登記一餐，或一次運動。</p>}
