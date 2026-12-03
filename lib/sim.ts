@@ -10,10 +10,10 @@ import type { Coefficients, Exercise, Meal, PublicSettings } from "./types"
  * the loss lands on the logged minute.
  *
  * Inside each slice, in order:
- * 1. Carbs and protein-derived glucose share one absorption window:
+ * 1. Carbs share one absorption window:
  *    2h + kcal/250, plus 1h when fat is at least 35% of kcal, clamped to 2–8h.
- *    Inside that window the carbs are conserved: 20% to the liver (plus any
- *    protein glucose), then a resting burn, then muscle, then a higher burn
+ *    Inside that window the carbs are conserved: 20% to the liver, then a
+ *    resting burn, then muscle, then a higher burn
  *    up to that meal's remaining expenditure, and whatever is still left
  *    becomes fat. Each meal burns its carb-kcal share of one shared hourly
  *    expenditure, clamped to 30–80%, and the first burn cannot take more
@@ -51,7 +51,7 @@ export type MealEffect = PoolEffect & {
   burnG: number
   /** Carbs that did not fit in liver, burn, or muscle. */
   fatG: number
-  /** Protein glucose that actually entered the liver. Not part of the carb total. */
+  /** Always 0. Protein offsets liver decay and is not stored as glycogen. */
   liverProteinG: number
 }
 
@@ -227,7 +227,7 @@ export type MealSettlement = {
   mealId: string
   at: number
   name: string
-  /** Liver grams from this meal's carbs, after the protein glucose is taken out. */
+  /** Liver grams from this meal's carbs. */
   liverCarbG: number
   muscleG: number
   burnG: number
@@ -472,30 +472,23 @@ function replay(
     let fastingH = 0
     for (const [g0, g1] of gaps) fastingH += (g1 - g0) / HOUR
     const digestH = Math.max(0, dtH - fastingH)
-    const slices: Array<{ id: string; carb: number; liverCarb: number; liverProtein: number; burnFrac: number }> = []
+    const slices: Array<{ id: string; carb: number; liverCarb: number; burnFrac: number }> = []
     for (const meal of meals) {
       const windowH = absorbHoursOf(meal, c)
       const ovH = overlap(t0, t1, meal.at, meal.at + windowH * HOUR) / HOUR
       let mealCarb = 0
-      let mealProtein = 0
-      if (ovH > 0 && windowH > 0) {
-        if (meal.carbs > 0) mealCarb = meal.carbs * (ovH / windowH)
-        if (meal.carbs < c.proteinCarbBelowG && meal.protein > 0) {
-          mealProtein = meal.protein * c.proteinGPerG * (ovH / windowH)
-        }
-      }
-      if (mealCarb > 0 || mealProtein > 0) {
+      if (ovH > 0 && windowH > 0 && meal.carbs > 0) mealCarb = meal.carbs * (ovH / windowH)
+      if (mealCarb > 0) {
         slices.push({
           id: meal.id,
           carb: mealCarb,
           liverCarb: mealCarb * c.restLiverFrac,
-          liverProtein: mealProtein,
           burnFrac: carbBurnShare(meal, c),
         })
       }
     }
     let desiredLiver = 0
-    for (const slice of slices) desiredLiver += slice.liverCarb + slice.liverProtein
+    for (const slice of slices) desiredLiver += slice.liverCarb
     const roomL = Math.max(0, caps.liverMax - state.liver)
     const takeL = Math.min(desiredLiver, c.liverUptakeGPerH * digestH, roomL)
     const liverScale = desiredLiver > 0 ? takeL / desiredLiver : 0
@@ -504,10 +497,7 @@ function replay(
     for (const grams of remain) remainSum += grams
     for (const slice of slices) {
       const bucket = effects.meals[slice.id]
-      if (bucket) {
-        bucket.liver += (slice.liverCarb + slice.liverProtein) * liverScale
-        bucket.liverProteinG += slice.liverProtein * liverScale
-      }
+      if (bucket) bucket.liver += slice.liverCarb * liverScale
     }
     const gramPerHour = (caps.weight * Math.max(0, c.restKcalPerKgH)) / 4
     const gramBudget = gramPerHour * digestH

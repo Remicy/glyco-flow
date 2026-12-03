@@ -26,7 +26,6 @@ type Row =
       muscleG: number
       burnG: number
       fatG: number
-      proteinLiverG: number
     }
 
 function pretty(n: number): string {
@@ -73,7 +72,6 @@ function withDerived(rows: Row[], meals: Meal[], sim: SimResult | null, showBasa
       muscleG: item.muscleG,
       burnG: item.burnG,
       fatG: item.fatG,
-      proteinLiverG: item.proteinLiverG,
     })
   }
   if (extra.length === 0) return rows
@@ -346,7 +344,6 @@ export default function HomePage() {
                 <h3 className="day">{group.label}</h3>
                 {group.rows.map((row) => {
                   if (row.type === "settle") {
-                    const protein = Math.round(row.proteinLiverG)
                     return (
                       <article key={row.key} className="entry settle">
                         <div>
@@ -362,9 +359,6 @@ export default function HomePage() {
                             <span className="delta muscle">肌糖 {signedGrams(row.muscleG)} g</span>
                             <span className="delta burn">燒掉 {wholeGrams(row.burnG)} g</span>
                             <span className="delta tofat">轉脂 {wholeGrams(row.fatG)} g</span>
-                            {protein !== 0 && (
-                              <span className="delta note">其中蛋白質轉肝糖 {signedGrams(row.proteinLiverG)} g</span>
-                            )}
                           </p>
                         </div>
                       </article>

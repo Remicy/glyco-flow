@@ -215,27 +215,27 @@ function checkMeals() {
     now: T0 + hoursOf({ protein: 100 }) * H,
     force: true,
   })
-  near(protein.liver, 80, 1e-2, "protein glucose finishes with the meal window")
+  near(protein.liver, 63, 1e-2, "protein offsets decay and adds no liver glycogen")
 
   const blocked = run({
     meals: [meal(T0, { protein: 100, carbs: 20 })],
     now: T0 + hoursOf({ protein: 100, carbs: 20 }) * H,
     force: true,
   })
-  near(blocked.liver, 67, 1e-2, "20g carbs blocks protein")
+  near(blocked.liver, 67, 1e-2, "20g carbs add 4g of liver and no protein glycogen")
   const blockedEffect = Object.values(blocked.effects.meals)[0]
-  near(blockedEffect.liverProteinG, 0, 1e-6, "20g carbs blocks the protein liver note")
-  assertCarbBalance(blockedEffect, 20, "blocked protein meal still conserves its carbs")
+  near(blockedEffect.liverProteinG, 0, 1e-6, "protein is not credited as liver glycogen")
+  assertCarbBalance(blockedEffect, 20, "20g carb meal still conserves its carbs")
 
   const both = run({
     meals: [meal(T0, { protein: 100, carbs: 19 })],
     now: T0 + hoursOf({ protein: 100, carbs: 19 }) * H,
     force: true,
   })
-  near(both.liver, 63 + 3.8 + 17, 1e-2, "19g carbs still converts protein across the same window")
+  near(both.liver, 63 + 3.8, 1e-2, "19g carbs add 3.8g of liver and no protein glycogen")
   const bothEffect = Object.values(both.effects.meals)[0]
-  near(bothEffect.liverProteinG, 17, 0.05, "19g meal credits protein glucose separately")
-  assertCarbBalance(bothEffect, 19, "19g carb parts stay separate from protein glucose")
+  near(bothEffect.liverProteinG, 0, 1e-6, "19g meal does not credit protein as liver glycogen")
+  assertCarbBalance(bothEffect, 19, "19g carb parts stay the whole meal")
 
   const open = run({
     meals: [meal(T0, { carbs: 100 })],
@@ -485,12 +485,13 @@ function checkEffects() {
     now: T0 + hoursOf({ protein: 100 }) * H,
     force: true,
   })
-  near(protein.effects.meals.pro.liver, 17, 1e-2, "protein glucose credited to the meal")
-  near(protein.effects.meals.pro.liverProteinG, 17, 1e-2, "protein glucose is tracked apart from carb liver")
+  near(protein.effects.meals.pro.liver, 0, 1e-6, "protein-only meal adds no liver glycogen")
+  near(protein.effects.meals.pro.liverProteinG, 0, 1e-6, "protein is not tracked as liver glycogen")
   assertCarbBalance(protein.effects.meals.pro, 0, "protein-only meal conserves zero carbs")
   near(protein.effects.meals.pro.absorbHours, 3.6, 1e-9, "protein uses the meal window, not 8h")
   const earlyProtein = run({ meals: [meal(T0, { id: "pro", protein: 100 })], now: T0 + 1.8 * H, force: true })
-  near(earlyProtein.effects.meals.pro.liver, 8.5, 1e-2, "protein glucose is spread across the meal window")
+  near(earlyProtein.effects.meals.pro.liver, 0, 1e-6, "a partial protein window adds no liver glycogen")
+  near(earlyProtein.liver, 63, 1e-2, "half a protein window still pauses liver decay")
 
   const neat = run({
     exercises: [ex(T0, { id: "neat", kind: "neat", durationMin: 90 })],
@@ -731,6 +732,18 @@ function checkAbsorbFormula() {
   assert(formatAbsorbHours(wheyHours) === "消化 2.5 小時", "whey chip rounds to 2.5")
   const wheyRun = run({ meals: [meal(T0, { id: "whey", ...whey })], now: T0 + 4 * H, force: true })
   near(wheyRun.effects.meals.whey.absorbHours, wheyHours, 1e-9, "record uses the whey window")
+  const wheyWindow = run({
+    meals: [meal(T0, { id: "wheywin", ...whey })],
+    now: T0 + wheyHours * H,
+    force: true,
+  })
+  const wheyEffect = wheyWindow.effects.meals.wheywin
+  const wheyDelta = wheyWindow.liver - 90 * 0.7
+  near(wheyEffect.liverProteinG, 0, 1e-9, "whey protein is not stored as liver glycogen")
+  near(wheyEffect.liver, 0.6, 0.05, "whey sends 20% of its 3g carbs to the liver")
+  near(wheyDelta, 0.6, 0.05, "whey liver stays about flat across the digestion window")
+  assert(Math.abs(wheyDelta) < 2, "whey liver change stays inside about 2g")
+  assertCarbBalance(wheyEffect, 3, "whey conserves its 3g of carbs")
   const wheyHoursByEnd = new Map(wheyRun.effects.resting.map((hour) => [hour.at, hour]))
   assert(wheyHoursByEnd.get(T0 + H)?.digesting === true, "whey hour 1 is digesting")
   assert(wheyHoursByEnd.get(T0 + 2 * H)?.digesting === true, "whey hour 2 is digesting")
