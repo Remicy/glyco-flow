@@ -1,8 +1,10 @@
 "use client"
 
+import { Settings } from "lucide-react"
 import { useEffect, useState, type FormEvent } from "react"
 import { ExerciseEditor } from "@/components/exercise-editor"
 import { GearEditor } from "@/components/gear-editor"
+import { PageHeader } from "@/components/page-header"
 import { TabBar } from "@/components/tab-bar"
 import { ApiError, api } from "@/lib/client"
 import { COEFFICIENT_FIELDS, DEFAULT_COEFFICIENTS, mergeCoefficients } from "@/lib/defaults"
@@ -183,13 +185,7 @@ export default function SettingsPage() {
 
   return (
     <div className="page with-tabs">
-      <header className="top">
-        <div className="col head">
-          <div className="brand">
-            <h1>設定</h1>
-          </div>
-        </div>
-      </header>
+      <PageHeader title="設定" icon={<Settings className="mark" strokeWidth={2} aria-hidden />} />
       <main className="col stack">
         {phase === "load" && <p className="fine">載入中…</p>}
         {phase === "error" && (

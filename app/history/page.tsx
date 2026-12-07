@@ -1,8 +1,9 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { ArrowLeft, Check, SquarePen, Trash2, X } from "lucide-react"
+import { ArrowLeft, Check, History, SquarePen, Trash2, X } from "lucide-react"
 import { LiftChart } from "@/components/lift-chart"
+import { PageHeader } from "@/components/page-header"
 import { SetEditor, copyRow, rowFrom, rowsToSets, type Row } from "@/components/set-editor"
 import { TabBar } from "@/components/tab-bar"
 import { ApiError, api } from "@/lib/client"
@@ -70,13 +71,7 @@ export default function HistoryPage() {
 
   return (
     <div className="page with-tabs">
-      <header className="top">
-        <div className="col head">
-          <div className="brand">
-            <h1>歷史</h1>
-          </div>
-        </div>
-      </header>
+      <PageHeader title="歷史" icon={<History className="mark" strokeWidth={2} aria-hidden />} />
       <main className="col stack">
         {phase === "load" && <p className="fine">載入中…</p>}
         {phase === "error" && (
@@ -201,11 +196,20 @@ function StatCard({ title, stats }: { title: string; stats: HistoryView["stats"]
       <h2>{title}</h2>
       <p className="stat-days">合計訓練天數：{stats.days} 天</p>
       <p className="stat-volume">總容量 {formatVolume(stats.volumeKg)} kg</p>
-      <p className="stat-parts">
-        <span>上半身 {stats.sets.upper} 組</span>
-        <span>下半身 {stats.sets.lower} 組</span>
-        <span>全身 {stats.sets.full} 組</span>
-      </p>
+      <ul className="stat-parts">
+        <li className="part-upper">
+          <span className="part-dot" aria-hidden="true" />
+          上半身 {stats.sets.upper} 組
+        </li>
+        <li className="part-lower">
+          <span className="part-dot" aria-hidden="true" />
+          下半身 {stats.sets.lower} 組
+        </li>
+        <li className="part-full">
+          <span className="part-dot" aria-hidden="true" />
+          全身 {stats.sets.full} 組
+        </li>
+      </ul>
     </article>
   )
 }

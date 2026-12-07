@@ -4,11 +4,12 @@ import Link from "next/link"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { GlycogenBubble } from "@/components/bubbles"
 import { Mark, SquarePenIcon, TrashIcon } from "@/components/icons"
+import { PageHeader } from "@/components/page-header"
 import { TabBar } from "@/components/tab-bar"
 import { EntrySheet, type SheetState } from "@/components/sheets"
 import { ApiError, api } from "@/lib/client"
 import { formatAbsorbHours, glycogenWaterKg, mealSettlements, recentFatGrams, simulate, type SimResult } from "@/lib/sim"
-import { dayKey, formatDayLabel, formatHeader, formatTime } from "@/lib/time"
+import { dayKey, formatDayLabel, formatTime } from "@/lib/time"
 import type { Exercise, Meal, PublicSettings } from "@/lib/types"
 
 type Data = { meals: Meal[]; exercises: Exercise[]; settings: PublicSettings }
@@ -257,17 +258,7 @@ export default function HomePage() {
 
   return (
     <div className="page with-tabs">
-      <header className="top">
-        <div className="col head">
-          <div className="brand">
-            <h1>
-              <Mark />
-              糖原監視器
-            </h1>
-            {phase === "ready" && <p className="now">{formatHeader(new Date(now))}</p>}
-          </div>
-        </div>
-      </header>
+      <PageHeader title="糖原監視器" icon={<Mark />} />
       <main className="col">
         {phase === "load" && (
           <>
