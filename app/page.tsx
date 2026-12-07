@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { GlycogenBubble } from "@/components/bubbles"
-import { Cog, Mark, SquarePenIcon, TrashIcon } from "@/components/icons"
+import { Mark, SquarePenIcon, TrashIcon } from "@/components/icons"
 import { TabBar } from "@/components/tab-bar"
 import { EntrySheet, type SheetState } from "@/components/sheets"
 import { ApiError, api } from "@/lib/client"
@@ -266,9 +266,6 @@ export default function HomePage() {
             </h1>
             {phase === "ready" && <p className="now">{formatHeader(new Date(now))}</p>}
           </div>
-          <Link href="/settings" className="icon-btn" aria-label="設定">
-            <Cog />
-          </Link>
         </div>
       </header>
       <main className="col">

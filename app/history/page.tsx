@@ -94,7 +94,7 @@ export default function HistoryPage() {
               <StatCard title="過去7天" stats={history.stats.week} />
               <StatCard title="過去28天" stats={history.stats.month} />
             </div>
-            <div className="seg two" role="group" aria-label="歷史看法">
+            <div className="seg two history-seg" role="group" aria-label="歷史看法">
               <button type="button" aria-pressed={seg === "days"} onClick={() => setSeg("days")}>
                 訓練日
               </button>
@@ -202,7 +202,9 @@ function StatCard({ title, stats }: { title: string; stats: HistoryView["stats"]
       <p className="stat-days">合計訓練天數：{stats.days} 天</p>
       <p className="stat-volume">總容量 {formatVolume(stats.volumeKg)} kg</p>
       <p className="stat-parts">
-        上半身 {stats.sets.upper} 組・下半身 {stats.sets.lower} 組・全身 {stats.sets.full} 組
+        <span>上半身 {stats.sets.upper} 組</span>
+        <span>下半身 {stats.sets.lower} 組</span>
+        <span>全身 {stats.sets.full} 組</span>
       </p>
     </article>
   )

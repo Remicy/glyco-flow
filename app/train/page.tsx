@@ -1,10 +1,11 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { Check, Plus, SquarePen, Trash2, X } from "lucide-react"
+import { Check, Dumbbell, Plus, SquarePen, Trash2, X } from "lucide-react"
 import { SetEditor, copyRow, rowFrom, rowsToSets, type Row } from "@/components/set-editor"
 import { TabBar } from "@/components/tab-bar"
 import { ApiError, api } from "@/lib/client"
+import { fromTaipeiInput } from "@/lib/time"
 import {
   KIND_LABEL,
   PART_LABEL,
@@ -16,6 +17,14 @@ import {
   type EntryView,
   type Intensity,
 } from "@/lib/lift"
+
+function headerDate(day: string): string {
+  const iso = fromTaipeiInput(`${day}T12:00`)
+  if (!iso) return day
+  const weekday = new Intl.DateTimeFormat("zh-TW", { timeZone: "Asia/Taipei", weekday: "short" }).format(new Date(iso))
+  const [, month, date] = day.split("-")
+  return `${Number(month)}月${Number(date)}日 ${weekday}`
+}
 
 export default function TrainPage() {
   const [phase, setPhase] = useState<"load" | "ready" | "error">("load")
@@ -131,7 +140,11 @@ export default function TrainPage() {
       <header className="top">
         <div className="col head">
           <div className="brand">
-            <h1>訓練</h1>
+            <h1>
+              <Dumbbell className="mark" aria-hidden="true" />
+              訓練
+            </h1>
+            {phase === "ready" && board && <p className="now">{headerDate(day || board.today)}</p>}
           </div>
         </div>
       </header>
