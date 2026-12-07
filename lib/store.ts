@@ -280,9 +280,11 @@ const SCHEMA = [
     strength TEXT NOT NULL DEFAULT '',
     unit TEXT,
     reps INTEGER,
+    reps_unit TEXT NOT NULL DEFAULT '下',
     detail JSONB
   )`,
   `CREATE INDEX IF NOT EXISTS glyco_lift_sets_entry_idx ON glyco_lift_sets (entry_id)`,
+  `ALTER TABLE glyco_lift_sets ADD COLUMN IF NOT EXISTS reps_unit TEXT NOT NULL DEFAULT '下'`,
 ]
 
 async function seedSettings() {

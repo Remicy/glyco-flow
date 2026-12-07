@@ -7,19 +7,22 @@ function tick(n: number): string {
 export function LiftChart({
   points,
   caption,
+  axis,
 }: {
-  points: { label: string; value: number }[]
+  points: { label: string; value: number; mark?: string }[]
   caption: string
+  axis: string
 }) {
-  if (points.length === 0) return <p className="fine">這個動作還沒有可畫的紀錄。</p>
+  if (points.length === 0) return null
   const values = points.map((point) => point.value)
   const max = Math.max(...values)
   const min = Math.min(...values)
   const lo = min === max ? Math.max(0, min - 1) : min
   const hi = min === max ? max + 1 : max
   const width = 320
-  const height = 148
-  const pad = { l: 44, r: 12, t: 16, b: 10 }
+  const marked = points.some((point) => point.mark)
+  const height = marked ? 160 : 148
+  const pad = { l: 44, r: 12, t: marked ? 22 : 16, b: 10 }
   const innerW = width - pad.l - pad.r
   const innerH = height - pad.t - pad.b
   const x = (index: number) => pad.l + (points.length === 1 ? innerW / 2 : (index / (points.length - 1)) * innerW)
@@ -41,7 +44,14 @@ export function LiftChart({
         </text>
         <path d={path} fill="none" stroke="#ffb020" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
         {points.map((point, index) => (
-          <circle key={`${point.label}-${index}`} cx={x(index)} cy={y(point.value)} r="4" fill="#ffb020" />
+          <g key={`${point.label}-${index}`}>
+            {point.mark && (
+              <text className="lift-mark" x={x(index)} y={y(point.value) - 8} textAnchor="middle">
+                {point.mark}
+              </text>
+            )}
+            <circle cx={x(index)} cy={y(point.value)} r="4" fill="#ffb020" />
+          </g>
         ))}
       </svg>
       <div className="chart-ends">
@@ -51,7 +61,8 @@ export function LiftChart({
       <ul className="sr-only">
         {points.map((point) => (
           <li key={`${point.label}-${point.value}`}>
-            {point.label} {tick(point.value)} 公斤
+            {point.label} {tick(point.value)} {axis}
+            {point.mark ? `（${point.mark}）` : ""}
           </li>
         ))}
       </ul>

@@ -1,6 +1,8 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import { Check, Plus, SquarePen, Trash2, X } from "lucide-react"
+import { SetEditor, copyRow, rowFrom, rowsToSets, type Row } from "@/components/set-editor"
 import { TabBar } from "@/components/tab-bar"
 import { ApiError, api } from "@/lib/client"
 import {
@@ -8,27 +10,12 @@ import {
   PART_LABEL,
   PARTS,
   KINDS,
-  detailFormula,
-  detailTotal,
-  formatKg,
-  freshDetail,
   type Board,
   type BodyPart,
   type Catalog,
-  type DraftSet,
   type EntryView,
   type Intensity,
-  type LiftDetail,
 } from "@/lib/lift"
-
-type Row = {
-  key: string
-  strength: string
-  reps: string
-  unit: "kg" | "lbs"
-  detailOn: boolean
-  detail: LiftDetail
-}
 
 export default function TrainPage() {
   const [phase, setPhase] = useState<"load" | "ready" | "error">("load")
@@ -226,16 +213,23 @@ export default function TrainPage() {
                         </option>
                       ))}
                     </select>
-                    <button type="button" className="btn solid" disabled={busy} onClick={() => void addExercise()}>
-                      加入
+                    <button
+                      type="button"
+                      className="icon-act"
+                      aria-label="加入"
+                      title="加入"
+                      disabled={busy}
+                      onClick={() => void addExercise()}
+                    >
+                      <Plus size={18} strokeWidth={1.8} />
                     </button>
                   </div>
                 </div>
               )}
               {exercise && (
                 <>
-                  <p className="fine kind-line">
-                    {PART_LABEL[exercise.part]} · {KIND_LABEL[exercise.kind]}
+                  <p className={`part-label kind-line part-${exercise.part}`}>
+                    {PART_LABEL[exercise.part]}・{KIND_LABEL[exercise.kind]}
                   </p>
                   <SetEditor
                     kind={exercise.kind}
@@ -259,263 +253,6 @@ export default function TrainPage() {
         )}
       </main>
       <TabBar />
-    </div>
-  )
-}
-
-function rowFrom(set: DraftSet | null, plates: { kg: number }[], key: string): Row {
-  return {
-    key,
-    strength: set?.strength ?? "",
-    reps: set?.reps == null ? "" : String(set.reps),
-    unit: set?.unit === "lbs" ? "lbs" : "kg",
-    detailOn: false,
-    detail: set?.detail ? structuredClone(set.detail) : freshDetail(plates),
-  }
-}
-
-function copyRow(row: Row, key: string): Row {
-  return { ...structuredClone(row), key }
-}
-
-function rowsToSets(rows: Row[], kind: Intensity): { ok: true; sets: DraftSet[] } | { ok: false; detail: string } {
-  if (rows.length === 0) return { ok: false, detail: "至少要有一組" }
-  const sets: DraftSet[] = []
-  for (const row of rows) {
-    const text = row.reps.trim()
-    let reps: number | null = null
-    if (text) {
-      if (!/^\d+$/.test(text) || Number(text) > 999) return { ok: false, detail: "次數要是 0 到 999 的整數" }
-      reps = Number(text)
-    }
-    const detailOn = kind === "weight" && row.detailOn
-    sets.push({
-      strength: row.strength,
-      unit: kind === "weight" ? (detailOn ? "kg" : row.unit) : null,
-      reps,
-      detail: detailOn ? row.detail : null,
-    })
-  }
-  return { ok: true, sets }
-}
-
-function SetEditor({
-  kind,
-  rows,
-  bars,
-  plates,
-  onChange,
-  onAdd,
-}: {
-  kind: Intensity
-  rows: Row[]
-  bars: { kg: number }[]
-  plates: { kg: number }[]
-  onChange: (rows: Row[]) => void
-  onAdd: () => void
-}) {
-  function update(index: number, next: Row) {
-    onChange(rows.map((row, rowIndex) => (rowIndex === index ? next : row)))
-  }
-
-  return (
-    <div className="set-editor">
-      {rows.map((row, index) => (
-        <SetRow
-          key={row.key}
-          row={row}
-          kind={kind}
-          bars={bars}
-          plates={plates}
-          canDelete={rows.length > 1}
-          onChange={(next) => update(index, next)}
-          onDelete={() => onChange(rows.filter((_, rowIndex) => rowIndex !== index))}
-        />
-      ))}
-      <button type="button" className="text-btn" onClick={onAdd}>
-        加一組
-      </button>
-    </div>
-  )
-}
-
-function SetRow({
-  row,
-  kind,
-  bars,
-  plates,
-  canDelete,
-  onChange,
-  onDelete,
-}: {
-  row: Row
-  kind: Intensity
-  bars: { kg: number }[]
-  plates: { kg: number }[]
-  canDelete: boolean
-  onChange: (row: Row) => void
-  onDelete: () => void
-}) {
-  function applyDetail(detail: LiftDetail) {
-    onChange({ ...row, detail, detailOn: true, unit: "kg", strength: formatKg(detailTotal(detail)) })
-  }
-
-  const barChoices = [{ kg: 0, label: "不用槓" }, ...bars.map((bar) => ({ kg: bar.kg, label: formatKg(bar.kg) }))]
-  if (!barChoices.some((choice) => Math.abs(choice.kg - row.detail.barKg) < 0.0005)) {
-    barChoices.push({ kg: row.detail.barKg, label: formatKg(row.detail.barKg) })
-  }
-
-  return (
-    <div className="set-block">
-      <div className="set-line">
-        <div className="strength">
-          <input
-            aria-label="強度"
-            value={row.strength}
-            placeholder={kind === "weight" ? "例如 60 或 5號" : "強度"}
-            autoComplete="off"
-            onChange={(event) => onChange({ ...row, strength: event.target.value })}
-          />
-          {kind === "weight" ? (
-            <button
-              type="button"
-              className="unit"
-              aria-label="重量單位"
-              disabled={row.detailOn}
-              onClick={() => onChange({ ...row, unit: row.unit === "kg" ? "lbs" : "kg" })}
-            >
-              {row.detailOn ? "kg" : row.unit}
-            </button>
-          ) : (
-            <button type="button" className="unit" onClick={() => onChange({ ...row, strength: "無" })}>
-              無
-            </button>
-          )}
-        </div>
-        <input
-          aria-label="次數"
-          inputMode="numeric"
-          value={row.reps}
-          placeholder="次數"
-          onChange={(event) => onChange({ ...row, reps: event.target.value })}
-        />
-        <button type="button" className="icon-act" aria-label="刪除這一組" disabled={!canDelete} onClick={onDelete}>
-          ×
-        </button>
-      </div>
-      {kind === "weight" && (
-        <>
-          <button
-            type="button"
-            className="text-btn"
-            aria-expanded={row.detailOn}
-            onClick={() => {
-              if (row.detailOn) {
-                onChange({ ...row, detailOn: false })
-                return
-              }
-              const detail = row.detail.rows.length > 0 || row.detail.barKg > 0 ? row.detail : freshDetail(plates)
-              applyDetail(detail)
-            }}
-          >
-            詳細記錄
-          </button>
-          {row.detailOn && (
-            <div className="detail-panel">
-              <p className="fine">槓片清單是公斤。打開後這一組改以 kg 計算，總重會填進左邊。</p>
-              <div className="chip-row">
-                {barChoices.map((choice) => (
-                  <button
-                    key={`${choice.label}-${choice.kg}`}
-                    type="button"
-                    aria-pressed={Math.abs(choice.kg - row.detail.barKg) < 0.0005}
-                    onClick={() => applyDetail({ ...row.detail, barKg: choice.kg })}
-                  >
-                    {choice.label}
-                  </button>
-                ))}
-              </div>
-              {row.detail.rows.map((plate, plateIndex) => {
-                const options = plates.map((item) => item.kg)
-                if (!options.some((kg) => Math.abs(kg - plate.kg) < 0.0005)) options.push(plate.kg)
-                return (
-                  <div className="plate-row" key={plateIndex}>
-                    <select
-                      aria-label={`第 ${plateIndex + 1} 列槓片`}
-                      value={String(plate.kg)}
-                      onChange={(event) => {
-                        const kg = Number(event.target.value)
-                        applyDetail({
-                          ...row.detail,
-                          rows: row.detail.rows.map((item, index) => (index === plateIndex ? { ...item, kg } : item)),
-                        })
-                      }}
-                    >
-                      {options.map((kg) => (
-                        <option key={kg} value={kg}>
-                          {formatKg(kg)}
-                        </option>
-                      ))}
-                    </select>
-                    <div className="stepper">
-                      <button
-                        type="button"
-                        aria-label="少一片"
-                        disabled={plate.count <= 1}
-                        onClick={() =>
-                          applyDetail({
-                            ...row.detail,
-                            rows: row.detail.rows.map((item, index) =>
-                              index === plateIndex ? { ...item, count: item.count - 1 } : item,
-                            ),
-                          })
-                        }
-                      >
-                        −
-                      </button>
-                      <span>{plate.count}</span>
-                      <button
-                        type="button"
-                        aria-label="多一片"
-                        disabled={plate.count >= 30}
-                        onClick={() =>
-                          applyDetail({
-                            ...row.detail,
-                            rows: row.detail.rows.map((item, index) =>
-                              index === plateIndex ? { ...item, count: item.count + 1 } : item,
-                            ),
-                          })
-                        }
-                      >
-                        ＋
-                      </button>
-                    </div>
-                    <button
-                      type="button"
-                      className="text-btn danger"
-                      onClick={() => applyDetail({ ...row.detail, rows: row.detail.rows.filter((_, index) => index !== plateIndex) })}
-                    >
-                      移除
-                    </button>
-                  </div>
-                )
-              })}
-              <button
-                type="button"
-                className="text-btn"
-                onClick={() => {
-                  const kg = plates[0]?.kg ?? row.detail.rows[0]?.kg
-                  if (kg == null) return
-                  applyDetail({ ...row.detail, rows: [...row.detail.rows, { kg, count: 1 }] })
-                }}
-              >
-                ＋ 加一列
-              </button>
-              <p className="formula">{detailFormula(row.detail)}</p>
-            </div>
-          )}
-        </>
-      )}
     </div>
   )
 }
@@ -589,12 +326,47 @@ function LogList({
     <section className="log-list">
       <h2 className="section-label">{title}</h2>
       {board.log.entries.map((entry) => (
-        <article className="lift-card" key={entry.id}>
+        <article className={`lift-card part-${entry.part}`} key={entry.id}>
           <div className="lift-head">
-            <h3>{entry.name}</h3>
-            <span className="last-time">
-              {PART_LABEL[entry.part]} · {KIND_LABEL[entry.kind]}
-            </span>
+            <div>
+              <h3>{entry.name}</h3>
+              <p className="part-label">
+                {PART_LABEL[entry.part]}・{KIND_LABEL[entry.kind]}
+              </p>
+            </div>
+            {editing !== entry.id && (
+              <div className="entry-actions">
+                <button
+                  type="button"
+                  className="icon-act"
+                  aria-label="修改"
+                  title="修改"
+                  onClick={() => {
+                    setEditing(entry.id)
+                    setConfirm(null)
+                    setRows(entry.sets.map((set) => rowFrom(set, board.plates, nextKey())))
+                  }}
+                >
+                  <SquarePen size={18} strokeWidth={1.8} />
+                </button>
+                <button
+                  type="button"
+                  className={confirm === entry.id ? "icon-act hot" : "icon-act"}
+                  aria-label={confirm === entry.id ? "確定刪除" : "刪除"}
+                  title={confirm === entry.id ? "確定刪除" : "刪除"}
+                  disabled={busy}
+                  onClick={() => {
+                    if (confirm !== entry.id) {
+                      setConfirm(entry.id)
+                      return
+                    }
+                    void remove(entry.id)
+                  }}
+                >
+                  <Trash2 size={18} strokeWidth={1.8} />
+                </button>
+              </div>
+            )}
           </div>
           {editing === entry.id ? (
             <>
@@ -610,11 +382,18 @@ function LogList({
                 }}
               />
               <div className="set-tools">
-                <button type="button" className="text-btn" onClick={() => setEditing(null)}>
-                  取消
+                <button type="button" className="icon-act" aria-label="取消" title="取消" onClick={() => setEditing(null)}>
+                  <X size={18} strokeWidth={1.8} />
                 </button>
-                <button type="button" className="btn solid slim" disabled={busy} onClick={() => void save(entry)}>
-                  儲存
+                <button
+                  type="button"
+                  className="icon-act"
+                  aria-label={busy ? "寫入中" : "儲存"}
+                  title="儲存"
+                  disabled={busy}
+                  onClick={() => void save(entry)}
+                >
+                  <Check size={18} strokeWidth={1.8} />
                 </button>
               </div>
             </>
@@ -625,33 +404,6 @@ function LogList({
                   <li key={set.id}>{set.line}</li>
                 ))}
               </ul>
-              <div className="set-tools">
-                <button
-                  type="button"
-                  className="text-btn"
-                  onClick={() => {
-                    setEditing(entry.id)
-                    setConfirm(null)
-                    setRows(entry.sets.map((set) => rowFrom(set, board.plates, nextKey())))
-                  }}
-                >
-                  修改
-                </button>
-                <button
-                  type="button"
-                  className={confirm === entry.id ? "text-btn danger hot" : "text-btn danger"}
-                  disabled={busy}
-                  onClick={() => {
-                    if (confirm !== entry.id) {
-                      setConfirm(entry.id)
-                      return
-                    }
-                    void remove(entry.id)
-                  }}
-                >
-                  {confirm === entry.id ? "確定刪除" : "刪除"}
-                </button>
-              </div>
             </>
           )}
         </article>

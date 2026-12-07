@@ -63,6 +63,7 @@ type SetRow = {
   strength: string | null
   unit: string | null
   reps: number | null
+  reps_unit: string | null
   detail: unknown
 }
 
@@ -89,7 +90,7 @@ async function loadDb(query: StoreQuery): Promise<LiftFile> {
     `SELECT id, day_id, exercise_id, position FROM glyco_lift_entries ORDER BY position, id`,
   )
   const sets = await query<SetRow>(
-    `SELECT id, entry_id, position, strength, unit, reps, detail FROM glyco_lift_sets ORDER BY position, id`,
+    `SELECT id, entry_id, position, strength, unit, reps, reps_unit, detail FROM glyco_lift_sets ORDER BY position, id`,
   )
   return {
     seeded: true,
@@ -144,6 +145,7 @@ function setFrom(row: SetRow): LiftSet {
     strength: row.strength == null ? "" : String(row.strength),
     unit: unitOf(row.unit),
     reps: reps == null ? null : Math.round(reps),
+    repsUnit: row.reps_unit === "秒" ? "秒" : "下",
     detail: parseDetail(row.detail),
   }
 }
@@ -273,11 +275,12 @@ function statements(before: LiftFile, after: LiftFile): Stmt[] {
       set.unit,
       set.reps,
       set.detail ? JSON.stringify(set.detail) : null,
+      set.repsUnit === "秒" ? "秒" : "下",
     ]
     if (!prev) {
       stmts.push({
-        text: `INSERT INTO glyco_lift_sets (id, entry_id, position, strength, unit, reps, detail)
-          VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
+        text: `INSERT INTO glyco_lift_sets (id, entry_id, position, strength, unit, reps, detail, reps_unit)
+          VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)`,
         params,
       })
     } else if (
@@ -285,11 +288,12 @@ function statements(before: LiftFile, after: LiftFile): Stmt[] {
       prev.strength !== set.strength ||
       prev.unit !== set.unit ||
       prev.reps !== set.reps ||
+      prev.repsUnit !== set.repsUnit ||
       !sameDetail(prev.detail, set.detail)
     ) {
       stmts.push({
         text: `UPDATE glyco_lift_sets
-          SET entry_id = $2, position = $3, strength = $4, unit = $5, reps = $6, detail = $7::jsonb
+          SET entry_id = $2, position = $3, strength = $4, unit = $5, reps = $6, detail = $7::jsonb, reps_unit = $8
           WHERE id = $1`,
         params,
       })

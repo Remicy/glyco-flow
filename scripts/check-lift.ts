@@ -34,6 +34,9 @@ assert(parseAmount("11.3+4.5") === null, "sums stay text")
 near(setVolumeKg({ strength: "100", unit: "lbs", reps: 10 }, "weight"), 100 * LBS_TO_KG * 10, "pounds convert")
 assert(setVolumeKg({ strength: "5號", unit: "kg", reps: 8 }, "weight") === 0, "unparseable weight is skipped")
 assert(setVolumeKg({ strength: "20", unit: "kg", reps: 8 }, "other") === 0, "other type is not volume")
+assert(setVolumeKg({ strength: "16", unit: "kg", reps: 20, repsUnit: "秒" }, "weight") === 0, "seconds are left out of volume")
+near(setVolumeKg({ strength: "16", unit: "kg", reps: 20, repsUnit: "下" }, "weight"), 320, "rep sets still count")
+near(detailTotal({ barKg: 0, rows: [{ kg: 16, count: 1 }] }), 32, "custom plate is doubled")
 
 let seq = 0
 const id = () => `00000000-0000-4000-8000-${String(++seq).padStart(12, "0")}`
@@ -120,18 +123,66 @@ for (let n = 0; n < 21; n += 1) {
 }
 const chart = buildExerciseHistory(data, squat.id, at("2026-12-07"))
 if (!chart) throw new Error("missing chart")
-assert(chart.series.length === 20, "volume chart keeps the latest 20 sessions")
-assert(chart.series[0]?.day === "2026-10-07" && chart.series[0].value === 100, "the chart drops the oldest sessions")
-assert(chart.series.at(-1)?.day === "2026-12-07" && chart.series.at(-1)?.value === 210, "latest session volume is weight times reps")
-const skipped = chart.series.find((point) => point.day === "2026-12-01")
-assert(skipped?.value === 0, "an unparseable session still has a point at zero")
-const pounds = chart.series.find((point) => point.day === "2026-11-10")
+assert(chart.chart.toggle && chart.chart.volume.length === 20, "volume chart keeps the latest 20 sessions")
+assert(chart.chart.volume[0]?.day === "2026-10-07" && chart.chart.volume[0].value === 100, "the chart drops the oldest sessions")
+assert(chart.chart.volume.at(-1)?.day === "2026-12-07" && chart.chart.volume.at(-1)?.value === 210, "latest session volume is weight times reps")
+const skipped = chart.chart.volume.find((point) => point.day === "2026-12-01")
+assert(skipped?.value === 0, "an unparseable session still has a volume point at zero")
+const pounds = chart.chart.volume.find((point) => point.day === "2026-11-10")
 if (!pounds) throw new Error("missing pounds session")
 near(pounds.value, 100 * LBS_TO_KG * 10, "session volume converts pounds")
+assert(chart.chart.weight[0]?.day === "2026-10-07" && chart.chart.weight[0].value === 50, "max weight uses the heaviest numeric set")
+assert(chart.chart.weight[0]?.mark === "2", "tied max-weight points are labeled with reps")
+assert(!chart.chart.weight.some((point) => point.day === "2026-12-01"), "non-numeric strength is left off the weight chart")
+assert(chart.chart.weight.at(-1)?.value === 70 && chart.chart.weight.at(-1)?.mark == null, "a new max weight has no tie label")
 const dec6 = chart.sessions.find((session) => session.day === "2026-12-06")
-assert(dec6?.lines.length === 2, "one day stays one session")
+assert(dec6?.lines.length === 2 && dec6.entries.length === 1, "one day stays one session")
 const otherHistory = buildExerciseHistory(data, climber.id, at("2026-12-07"))
-assert(otherHistory?.series.length === 0 && otherHistory.sessions.length === 1, "other type has a list and no chart")
+assert(otherHistory?.chart.count.length === 1 && otherHistory.chart.count[0]?.value === 12, "other type with reps charts max reps")
+assert(otherHistory.chart.countAxis === "次" && otherHistory.chart.weight.length === 0, "rep exercises use the reps axis")
+
+const farmer = addExercise(data, "農夫走路", "full", "weight", at("2026-12-07"), id)
+if (!farmer.ok) throw new Error(farmer.detail)
+const carry = recordEntry(
+  farmer.data,
+  farmer.data.exercises.find((item) => item.name === "農夫走路")?.id ?? "",
+  [{ strength: "16", unit: "kg", reps: 20, repsUnit: "秒", detail: null }],
+  "2026-12-03",
+  at("2026-12-03"),
+  id,
+)
+if (!carry.ok) throw new Error(carry.detail)
+const carryStats = buildHistory(carry.data, at("2026-12-07"))
+assert(carryStats.stats.week.sets.full === 2, "timed sets still count as sets")
+near(carryStats.stats.week.volumeKg, history.stats.week.volumeKg, "timed sets do not add volume")
+const carryChart = buildExerciseHistory(carry.data, farmer.data.exercises.find((item) => item.name === "農夫走路")?.id ?? "", at("2026-12-07"))
+assert(carryChart?.chart.toggle === false && carryChart.chart.weight[0]?.value === 16, "mostly seconds charts max weight only")
+
+const hang = addExercise(carry.data, "正手懸吊", "upper", "other", at("2026-12-07"), id)
+if (!hang.ok) throw new Error(hang.detail)
+const hung = recordEntry(
+  hang.data,
+  hang.data.exercises.find((item) => item.name === "正手懸吊")?.id ?? "",
+  [
+    { strength: "無", unit: null, reps: 30, repsUnit: "秒", detail: null },
+    { strength: "無", unit: null, reps: 12, repsUnit: "下", detail: null },
+  ],
+  "2026-12-04",
+  at("2026-12-04"),
+  id,
+)
+if (!hung.ok) throw new Error(hung.detail)
+const hungAgain = recordEntry(
+  hung.data,
+  hang.data.exercises.find((item) => item.name === "正手懸吊")?.id ?? "",
+  [{ strength: "無", unit: null, reps: 40, repsUnit: "秒", detail: null }],
+  "2026-12-05",
+  at("2026-12-05"),
+  id,
+)
+if (!hungAgain.ok) throw new Error(hungAgain.detail)
+const hangChart = buildExerciseHistory(hungAgain.data, hang.data.exercises.find((item) => item.name === "正手懸吊")?.id ?? "", at("2026-12-07"))
+assert(hangChart?.chart.countAxis === "秒" && hangChart.chart.count.map((point) => point.value).join() === "30,40", "mostly seconds charts max seconds and skips rep-only sets")
 
 const removed = deleteExercise(data, climber.id)
 if (!removed.ok) throw new Error(removed.detail)
@@ -202,15 +253,27 @@ async function apiChecks() {
     const futureRes = await post({ date: "2099-01-01", exercise: "深蹲", sets: [{ strength: "60", unit: "kg", reps: 5 }] })
     assert(futureRes.status === 400, "the API rejects a future date")
 
+    const badUnit = await post({ date: "2020-01-04", exercise: "深蹲", sets: [{ strength: "20", unit: "kg", reps: 5, repsUnit: "次" }] })
+    assert(badUnit.status === 400, "repsUnit only accepts 下 or 秒")
+    const timed = await post({ date: "2020-01-04", exercise: "農夫走路", sets: [{ strength: "16", unit: "kg", reps: 20, repsUnit: "秒" }] })
+    const timedBody = (await timed.json()) as { ids?: string[] }
+    assert(timed.status === 201 && timedBody.ids?.length === 1, "a timed set is stored")
+    created.push(...(timedBody.ids ?? []))
+    const timedRead = await GET(new Request("http://local/api/training/log?from=2020-01-04&to=2020-01-04", { headers: auth }))
+    const timedReadBody = (await timedRead.json()) as { days: { entries: { volumeKg: number; sets: { repsUnit?: string }[] }[] }[] }
+    assert(timedReadBody.days[0]?.entries[0]?.sets[0]?.repsUnit === "秒", "read returns repsUnit")
+    assert(timedReadBody.days[0]?.entries[0]?.volumeKg === 0, "timed sets are left out of API volume")
+
     const read = await GET(
       new Request("http://local/api/training/log?from=2020-01-02&to=2020-01-03", { headers: auth }),
     )
     const readBody = (await read.json()) as {
-      days: { date: string; entries: { exercise: string; part: string; type: string; volumeKg: number; sets: { strength: string }[] }[] }[]
+      days: { date: string; entries: { exercise: string; part: string; type: string; volumeKg: number; sets: { strength: string; repsUnit?: string }[] }[] }[]
     }
     assert(read.status === 200 && readBody.days.map((day) => day.date).join() === "2020-01-02,2020-01-03", "from and to are inclusive")
     const squatDay = readBody.days[0].entries[0]
     near(squatDay.volumeKg, 300, "text strength is left out of volume")
+    assert(squatDay.sets[0]?.repsUnit === "下", "omitted repsUnit defaults to 下")
     assert(squatDay.part === "下半身" && squatDay.type === "重量" && squatDay.sets[1].strength === "5號", "read body uses the exercise labels")
     const poundsDay = readBody.days[1].entries.find((entry) => entry.exercise === "深蹲")
     if (!poundsDay) throw new Error("missing pounds entry")

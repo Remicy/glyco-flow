@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { Plus, Trash2 } from "lucide-react"
 import { ApiError, api } from "@/lib/client"
 
 type GearItem = { id: string; kg: number }
@@ -48,6 +49,7 @@ function GearList({
   onError: (message: string | null) => void
 }) {
   const [draft, setDraft] = useState("")
+  const [confirm, setConfirm] = useState<string | null>(null)
 
   async function save(path: string, init: RequestInit) {
     try {
@@ -85,10 +87,19 @@ function GearList({
           />
           <button
             type="button"
-            className="text-btn danger"
-            onClick={() => void save(`/api/training/gear?kind=${kind}&id=${item.id}`, { method: "DELETE" })}
+            className={confirm === item.id ? "icon-act hot" : "icon-act"}
+            aria-label={confirm === item.id ? "確定刪除" : "刪除"}
+            title={confirm === item.id ? "再按一次刪除" : "刪除"}
+            onClick={() => {
+              if (confirm !== item.id) {
+                setConfirm(item.id)
+                return
+              }
+              setConfirm(null)
+              void save(`/api/training/gear?kind=${kind}&id=${item.id}`, { method: "DELETE" })
+            }}
           >
-            刪除
+            <Trash2 size={18} strokeWidth={1.8} />
           </button>
         </div>
       ))}
@@ -102,7 +113,9 @@ function GearList({
         />
         <button
           type="button"
-          className="text-btn"
+          className="icon-act"
+          aria-label="加入"
+          title="加入"
           onClick={() => {
             const kg = Number(draft.trim())
             if (!draft.trim() || !Number.isFinite(kg)) {
@@ -113,7 +126,7 @@ function GearList({
             void save("/api/training/gear", { method: "POST", body: JSON.stringify({ kind, kg }) })
           }}
         >
-          加入
+          <Plus size={18} strokeWidth={1.8} />
         </button>
       </div>
     </div>

@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { Plus, Trash2 } from "lucide-react"
 import { ApiError, api } from "@/lib/client"
 import { KIND_LABEL, PART_LABEL, PARTS, KINDS, type BodyPart, type Catalog, type Intensity } from "@/lib/lift"
 
@@ -67,7 +68,9 @@ export function ExerciseEditor() {
               </select>
               <button
                 type="button"
-                className="btn solid"
+                className="icon-act"
+                aria-label="加入"
+                title="加入"
                 onClick={() => {
                   const trimmed = name.trim()
                   if (!trimmed) {
@@ -89,7 +92,7 @@ export function ExerciseEditor() {
                     })
                 }}
               >
-                加入
+                <Plus size={18} strokeWidth={1.8} />
               </button>
             </div>
           </div>
@@ -156,7 +159,9 @@ function ExerciseRow({
         </select>
         <button
           type="button"
-          className={confirm ? "text-btn danger hot" : "text-btn danger"}
+          className={confirm ? "icon-act hot" : "icon-act"}
+          aria-label={confirm ? "確定刪除" : "刪除"}
+          title={confirm ? "再按一次刪除" : "刪除"}
           onClick={() => {
             if (!confirm) {
               setConfirm(true)
@@ -165,7 +170,7 @@ function ExerciseRow({
             void onSave(`/api/training/exercises/${exercise.id}`, { method: "DELETE" })
           }}
         >
-          {confirm ? "確定" : "刪除"}
+          <Trash2 size={18} strokeWidth={1.8} />
         </button>
       </div>
     </div>

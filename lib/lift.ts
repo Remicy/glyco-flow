@@ -10,6 +10,7 @@ export const KINDS = ["weight", "other"] as const
 export type BodyPart = (typeof PARTS)[number]
 export type Intensity = (typeof KINDS)[number]
 export type WeightUnit = "kg" | "lbs"
+export type RepsUnit = "下" | "秒"
 
 export const PART_LABEL: Record<BodyPart, string> = { upper: "上半身", lower: "下半身", full: "全身" }
 export const KIND_LABEL: Record<Intensity, string> = { weight: "重量", other: "其他" }
@@ -34,7 +35,7 @@ export const DEFAULT_EXERCISES: { name: string; part: BodyPart; kind: Intensity 
   { name: "爬梯機", part: "full", kind: "other" },
 ]
 
-export type LiftDetail = { barKg: number; rows: { kg: number; count: number }[] }
+export type LiftDetail = { barKg: number; rows: { kg: number; count: number; custom?: boolean }[] }
 
 export function roundKg(n: number): number {
   return Math.round(n * 100) / 100
@@ -66,10 +67,11 @@ export function weightKg(strength: string, unit: WeightUnit | null): number | nu
 }
 
 export function setVolumeKg(
-  set: { strength: string; unit: WeightUnit | null; reps: number | null },
+  set: { strength: string; unit: WeightUnit | null; reps: number | null; repsUnit?: RepsUnit | null },
   kind: Intensity,
 ): number {
   if (kind !== "weight" || set.reps == null) return 0
+  if (set.repsUnit === "秒") return 0
   const kg = weightKg(set.strength, set.unit)
   if (kg == null) return 0
   return kg * set.reps
@@ -95,7 +97,7 @@ export function detailFormula(detail: LiftDetail): string {
 }
 
 export function formatSetLine(
-  set: { strength: string; unit: WeightUnit | null; reps: number | null },
+  set: { strength: string; unit: WeightUnit | null; reps: number | null; repsUnit?: RepsUnit | null },
   kind: Intensity,
 ): string {
   const text = set.strength.trim()
@@ -104,7 +106,7 @@ export function formatSetLine(
     strength = `${text} ${set.unit === "lbs" ? "lbs" : "kg"}`
   }
   if (set.reps == null) return strength
-  return `${strength} × ${set.reps}`
+  return `${strength} × ${set.reps} ${set.repsUnit === "秒" ? "秒" : "下"}`
 }
 
 export function formatLastStrength(
@@ -137,6 +139,7 @@ export type LiftSet = {
   strength: string
   unit: WeightUnit | null
   reps: number | null
+  repsUnit: RepsUnit
   detail: LiftDetail | null
 }
 export type LiftFile = {
@@ -156,6 +159,7 @@ export type SetView = {
   strength: string
   unit: WeightUnit | null
   reps: number | null
+  repsUnit: RepsUnit
   detail: LiftDetail | null
   line: string
 }
@@ -172,6 +176,7 @@ export type DraftSet = {
   strength: string
   unit: WeightUnit | null
   reps: number | null
+  repsUnit: RepsUnit
   detail: LiftDetail | null
 }
 export type Board = {
@@ -188,11 +193,22 @@ export type WindowStats = {
   volumeKg: number
   sets: Record<BodyPart, number>
 }
+export type HistoryEntry = {
+  id: string
+  exerciseId: string
+  name: string
+  part: BodyPart
+  kind: Intensity
+  lines: string[]
+  sets: SetView[]
+}
 export type HistoryDay = {
   day: string
   label: string
   count: number
-  exercises: { name: string; lines: string[] }[]
+  parts: BodyPart[]
+  names: string[]
+  exercises: HistoryEntry[]
 }
 export type HistoryExercise = {
   id: string
@@ -208,10 +224,23 @@ export type HistoryView = {
   days: HistoryDay[]
   exercises: HistoryExercise[]
 }
+export type ChartPoint = { day: string; label: string; value: number; mark?: string }
+export type ExerciseChart = {
+  toggle: boolean
+  weight: ChartPoint[]
+  volume: ChartPoint[]
+  count: ChartPoint[]
+  countAxis: "次" | "秒"
+}
 export type ExerciseHistory = {
   exercise: ExerciseView
-  series: { day: string; label: string; value: number }[]
-  sessions: { day: string; label: string; lines: string[] }[]
+  chart: ExerciseChart
+  sessions: {
+    day: string
+    label: string
+    lines: string[]
+    entries: { id: string; lines: string[]; sets: SetView[] }[]
+  }[]
 }
 export type Catalog = { exercises: ExerciseView[]; bars: GearView[]; plates: GearView[] }
 export type LiftResult<T> = { ok: true; data: T } | { ok: false; detail: string }
@@ -271,15 +300,23 @@ export function defaultLiftFile(newId: () => string): LiftFile {
   }
 }
 
+function withRepsUnit(set: LiftSet): LiftSet {
+  return set.repsUnit === "秒" || set.repsUnit === "下" ? set : { ...set, repsUnit: "下" }
+}
+
 export function normalizeLiftFile(raw: unknown, newId: () => string): { file: LiftFile; changed: boolean } {
   if (!isLiftFile(raw)) return { file: defaultLiftFile(newId), changed: true }
-  if (raw.seeded) return { file: raw, changed: false }
+  const needsUnits = raw.sets.some((set) => set.repsUnit !== "下" && set.repsUnit !== "秒")
+  if (raw.seeded && !needsUnits) return { file: raw, changed: false }
   const next = structuredClone(raw)
-  const seeded = defaultLiftFile(newId)
-  if (next.bars.length === 0) next.bars = seeded.bars
-  if (next.plates.length === 0) next.plates = seeded.plates
-  if (next.exercises.length === 0) next.exercises = seeded.exercises
-  next.seeded = true
+  next.sets = next.sets.map(withRepsUnit)
+  if (!next.seeded) {
+    const seeded = defaultLiftFile(newId)
+    if (next.bars.length === 0) next.bars = seeded.bars
+    if (next.plates.length === 0) next.plates = seeded.plates
+    if (next.exercises.length === 0) next.exercises = seeded.exercises
+    next.seeded = true
+  }
   return { file: next, changed: true }
 }
 
@@ -339,6 +376,7 @@ function toSetView(set: LiftSet, kind: Intensity): SetView {
     strength: set.strength,
     unit: set.unit,
     reps: set.reps,
+    repsUnit: set.repsUnit === "秒" ? "秒" : "下",
     detail: set.detail,
     line: formatSetLine(set, kind),
   }
@@ -349,6 +387,7 @@ function toDraft(set: LiftSet): DraftSet {
     strength: set.strength,
     unit: set.unit,
     reps: set.reps,
+    repsUnit: set.repsUnit === "秒" ? "秒" : "下",
     detail: set.detail ? structuredClone(set.detail) : null,
   }
 }
@@ -433,11 +472,23 @@ export function buildHistory(data: LiftFile, now = new Date()): HistoryView {
       .map((entry) => entryView(data, entry))
       .filter((entry): entry is EntryView => entry != null)
     if (entries.length === 0) continue
+    const partOrder: Record<BodyPart, number> = { upper: 0, lower: 1, full: 2 }
+    const parts = [...new Set(entries.map((entry) => entry.part))].sort((a, b) => partOrder[a] - partOrder[b])
     historyDays.push({
       day: day.day,
       label: dayLabel(day.day, now),
       count: entries.length,
-      exercises: entries.map((entry) => ({ name: entry.name, lines: entry.sets.map((set) => set.line) })),
+      parts,
+      names: entries.map((entry) => entry.name),
+      exercises: entries.map((entry) => ({
+        id: entry.id,
+        exerciseId: entry.exerciseId,
+        name: entry.name,
+        part: entry.part,
+        kind: entry.kind,
+        lines: entry.sets.map((set) => set.line),
+        sets: entry.sets,
+      })),
     })
     const windows = [
       inWindow(day.day, today, 7) ? week : null,
@@ -478,29 +529,121 @@ export function buildHistory(data: LiftFile, now = new Date()): HistoryView {
   return { stats: { week, month }, days: historyDays, exercises }
 }
 
+function repsUnitOf(set: { repsUnit?: RepsUnit | null }): RepsUnit {
+  return set.repsUnit === "秒" ? "秒" : "下"
+}
+
+function mostlySeconds(sets: { repsUnit?: RepsUnit | null }[]): boolean {
+  let seconds = 0
+  let reps = 0
+  for (const set of sets) {
+    if (repsUnitOf(set) === "秒") seconds += 1
+    else reps += 1
+  }
+  return seconds > reps
+}
+
+function heaviest(sets: LiftSet[]): { kg: number; reps: number | null } | null {
+  let best: { kg: number; reps: number | null } | null = null
+  for (const set of sets) {
+    const kg = weightKg(set.strength, set.unit)
+    if (kg == null) continue
+    const rounded = roundKg(kg)
+    const reps = set.reps
+    if (!best || rounded > best.kg || (rounded === best.kg && (reps ?? -1) > (best.reps ?? -1))) {
+      best = { kg: rounded, reps }
+    }
+  }
+  return best
+}
+
+function maxCount(sets: LiftSet[], unit: RepsUnit): number | null {
+  let best: number | null = null
+  for (const set of sets) {
+    if (repsUnitOf(set) !== unit || set.reps == null) continue
+    if (best == null || set.reps > best) best = set.reps
+  }
+  return best
+}
+
+function markTies(points: { day: string; label: string; value: number; reps: number | null }[]): ChartPoint[] {
+  return points.map((point, index) => {
+    const prev = points[index - 1]
+    const next = points[index + 1]
+    const tied = (prev != null && prev.value === point.value) || (next != null && next.value === point.value)
+    return {
+      day: point.day,
+      label: point.label,
+      value: point.value,
+      mark: tied && point.reps != null ? String(point.reps) : undefined,
+    }
+  })
+}
+
 export function buildExerciseHistory(data: LiftFile, exerciseId: string, now = new Date()): ExerciseHistory | null {
   const exercise = exerciseOf(data, exerciseId)
   if (!exercise) return null
-  const sessions: { day: string; label: string; sets: LiftSet[]; volume: number }[] = []
+  const sessions: {
+    day: string
+    label: string
+    sets: LiftSet[]
+    volume: number
+    entries: { id: string; lines: string[]; sets: SetView[] }[]
+  }[] = []
   const days = [...data.days].sort((a, b) => b.day.localeCompare(a.day))
   for (const day of days) {
     const entries = entriesOf(data, day.id).filter((entry) => entry.exerciseId === exerciseId)
     if (entries.length === 0) continue
     const sets = entries.flatMap((entry) => setsOf(data, entry.id))
     const volume = sets.reduce((sum, set) => sum + setVolumeKg(set, exercise.kind), 0)
-    sessions.push({ day: day.day, label: dayLabel(day.day, now), sets, volume })
+    sessions.push({
+      day: day.day,
+      label: dayLabel(day.day, now),
+      sets,
+      volume,
+      entries: entries.map((entry) => {
+        const views = setsOf(data, entry.id).map((set) => toSetView(set, exercise.kind))
+        return { id: entry.id, lines: views.map((set) => set.line), sets: views }
+      }),
+    })
   }
   const recent = sessions.slice(0, 20).reverse()
+  const seconds = mostlySeconds(sessions.flatMap((session) => session.sets))
+  const weight =
+    exercise.kind === "weight"
+      ? markTies(
+          recent.flatMap((session) => {
+            const best = heaviest(session.sets)
+            return best ? [{ day: session.day, label: session.label, value: best.kg, reps: best.reps }] : []
+          }),
+        )
+      : []
+  const volume =
+    exercise.kind === "weight"
+      ? recent.map((session) => ({ day: session.day, label: session.label, value: session.volume }))
+      : []
+  const countUnit: RepsUnit = seconds ? "秒" : "下"
+  const count =
+    exercise.kind === "other"
+      ? recent.flatMap((session) => {
+          const value = maxCount(session.sets, countUnit)
+          return value == null ? [] : [{ day: session.day, label: session.label, value }]
+        })
+      : []
   return {
     exercise: { id: exercise.id, name: exercise.name, part: exercise.part, kind: exercise.kind },
-    series:
-      exercise.kind === "weight"
-        ? recent.map((session) => ({ day: session.day, label: session.label, value: session.volume }))
-        : [],
+    chart: {
+      toggle: exercise.kind === "weight" && !seconds,
+      weight,
+      volume,
+      count,
+      countAxis: seconds ? "秒" : "次",
+    },
     sessions: sessions.map((session) => ({
       day: session.day,
       label: session.label,
       lines: session.sets.map((set) => formatSetLine(set, exercise.kind)),
+      entries: session.entries,
     })),
   }
 }
@@ -663,7 +806,7 @@ export function readSetInputs(value: unknown, kind: Intensity): LiftResult<SetIn
 
 function readOneSet(value: unknown, kind: Intensity): LiftResult<SetInput> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false, detail: "組數格式不對" }
-  const body = value as { strength?: unknown; unit?: unknown; reps?: unknown; detail?: unknown }
+  const body = value as { strength?: unknown; unit?: unknown; reps?: unknown; repsUnit?: unknown; detail?: unknown }
   if (typeof body.strength !== "string") return { ok: false, detail: "強度要是文字" }
   if (body.strength.trim().length > 80) return { ok: false, detail: "強度最多 80 字" }
   let reps: number | null = null
@@ -672,6 +815,10 @@ function readOneSet(value: unknown, kind: Intensity): LiftResult<SetInput> {
     reps = body.reps
   }
   if (reps != null && (reps < 0 || reps > 999)) return { ok: false, detail: "次數要是 0 到 999 的整數" }
+  if (body.repsUnit != null && body.repsUnit !== "下" && body.repsUnit !== "秒") {
+    return { ok: false, detail: "次數單位要是下或秒" }
+  }
+  const repsUnit: RepsUnit = body.repsUnit === "秒" ? "秒" : "下"
   let unit: WeightUnit | null = null
   if (kind === "weight") {
     unit = body.unit === "lbs" ? "lbs" : "kg"
@@ -683,7 +830,7 @@ function readOneSet(value: unknown, kind: Intensity): LiftResult<SetInput> {
     const problem = validDetail(detail)
     if (problem) return { ok: false, detail: problem }
   }
-  return { ok: true, data: { strength: body.strength.trim(), unit, reps, detail } }
+  return { ok: true, data: { strength: body.strength.trim(), unit, reps, repsUnit, detail } }
 }
 
 export function recordEntry(
@@ -744,6 +891,7 @@ function makeSet(id: string, entryId: string, position: number, input: SetInput)
     strength: input.strength,
     unit: input.unit,
     reps: input.reps,
+    repsUnit: input.repsUnit === "秒" ? "秒" : "下",
     detail: input.detail ? structuredClone(input.detail) : null,
   }
 }
@@ -756,7 +904,7 @@ function dropEmptyDays(data: LiftFile) {
 const PART_INPUT: Record<string, BodyPart> = { 上半身: "upper", 下半身: "lower", 全身: "full" }
 const KIND_INPUT: Record<string, Intensity> = { 重量: "weight", 其他: "other" }
 
-export type AssistantSet = { strength: string; unit: WeightUnit | null; reps: number | null }
+export type AssistantSet = { strength: string; unit: WeightUnit | null; reps: number | null; repsUnit: RepsUnit }
 export type AssistantDraft = {
   date: string
   exercise: string
@@ -820,7 +968,7 @@ function readAssistantSets(value: unknown): LiftResult<AssistantSet[]> {
   const sets: AssistantSet[] = []
   for (const item of value) {
     if (!item || typeof item !== "object" || Array.isArray(item)) return { ok: false, detail: "組數格式不對" }
-    const body = item as { strength?: unknown; unit?: unknown; reps?: unknown }
+    const body = item as { strength?: unknown; unit?: unknown; reps?: unknown; repsUnit?: unknown }
     if (typeof body.strength !== "string") return { ok: false, detail: "強度要是文字" }
     if (body.strength.trim().length > 80) return { ok: false, detail: "強度最多 80 字" }
     if (body.unit != null && body.unit !== "kg" && body.unit !== "lbs") return { ok: false, detail: "單位要是 kg、lbs 或 null" }
@@ -831,8 +979,11 @@ function readAssistantSets(value: unknown): LiftResult<AssistantSet[]> {
       }
       reps = body.reps
     }
+    if (body.repsUnit != null && body.repsUnit !== "下" && body.repsUnit !== "秒") {
+      return { ok: false, detail: "次數單位要是下或秒" }
+    }
     const unit: WeightUnit | null = body.unit === "lbs" ? "lbs" : body.unit === "kg" ? "kg" : null
-    sets.push({ strength: body.strength.trim(), unit, reps })
+    sets.push({ strength: body.strength.trim(), unit, reps, repsUnit: body.repsUnit === "秒" ? "秒" : "下" })
   }
   return { ok: true, data: sets }
 }
@@ -873,6 +1024,7 @@ export function applyAssistantEntries(
       strength: set.strength,
       unit: matched.kind === "weight" ? (set.unit ?? "kg") : null,
       reps: set.reps,
+      repsUnit: set.repsUnit === "秒" ? "秒" : "下",
       detail: null,
     }))
     const before = new Set(next.entries.map((entry) => entry.id))
@@ -901,7 +1053,12 @@ export function buildAssistantLog(data: LiftFile, from: string, to: string): Ass
         exercise: exercise.name,
         part: PART_LABEL[exercise.part],
         type: KIND_LABEL[exercise.kind],
-        sets: sets.map((set) => ({ strength: set.strength, unit: set.unit, reps: set.reps })),
+        sets: sets.map((set) => ({
+          strength: set.strength,
+          unit: set.unit,
+          reps: set.reps,
+          repsUnit: set.repsUnit === "秒" ? "秒" : "下",
+        })),
         volumeKg: exercise.kind === "weight" ? volumeKg : 0,
       })
     }
