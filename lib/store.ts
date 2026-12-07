@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, writeFile } from "fs/promises"
 import path from "path"
 import { neon, NeonDbError } from "@neondatabase/serverless"
 import { DEFAULT_BODY, mergeCoefficients } from "./defaults"
-import { DEFAULT_BAR_KG, DEFAULT_PLATE_KG, type LiftFile } from "./lift"
+import { DEFAULT_BAR_KG, DEFAULT_EXERCISES, DEFAULT_PLATE_KG, normalizeLiftFile, type LiftFile } from "./lift"
 import type { Coefficients, Exercise, Meal, PublicSettings } from "./types"
 import type { ExerciseInput, MealInput, SettingsInput } from "./validate"
 
@@ -143,28 +143,13 @@ async function writeAtomic(data: FileShape) {
 }
 
 function freshLiftFile(): LiftFile {
-  return {
-    gearSeeded: true,
-    bars: DEFAULT_BAR_KG.map((kg, position) => ({ id: randomUUID(), kg, position })),
-    plates: DEFAULT_PLATE_KG.map((kg, position) => ({ id: randomUUID(), kg, position })),
-    moves: [],
-    days: [],
-    blocks: [],
-    sets: [],
-  }
+  return normalizeLiftFile(undefined, () => randomUUID()).file
 }
 
 function attachLifts(data: FileShape): boolean {
-  if (!data.lifts) {
-    data.lifts = freshLiftFile()
-    return true
-  }
-  if (data.lifts.gearSeeded) return false
-  const seeded = freshLiftFile()
-  if (data.lifts.bars.length === 0) data.lifts.bars = seeded.bars
-  if (data.lifts.plates.length === 0) data.lifts.plates = seeded.plates
-  data.lifts.gearSeeded = true
-  return true
+  const normalized = normalizeLiftFile(data.lifts, () => randomUUID())
+  data.lifts = normalized.file
+  return normalized.changed
 }
 
 async function loadFile(): Promise<FileShape> {
@@ -254,7 +239,7 @@ const SCHEMA = [
   )`,
   `CREATE TABLE IF NOT EXISTS glyco_lift_meta (
     id SMALLINT PRIMARY KEY CHECK (id = 1),
-    gear_seeded BOOLEAN NOT NULL DEFAULT FALSE
+    seeded BOOLEAN NOT NULL DEFAULT FALSE
   )`,
   `CREATE TABLE IF NOT EXISTS glyco_lift_bars (
     id TEXT PRIMARY KEY,
@@ -266,36 +251,38 @@ const SCHEMA = [
     kg DOUBLE PRECISION NOT NULL,
     position INTEGER NOT NULL
   )`,
-  `CREATE TABLE IF NOT EXISTS glyco_lift_moves (
+  `CREATE TABLE IF NOT EXISTS glyco_lift_exercises (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
+    part TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    position INTEGER NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`,
-  `CREATE UNIQUE INDEX IF NOT EXISTS glyco_lift_moves_name_idx ON glyco_lift_moves (lower(name))`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS glyco_lift_exercises_name_idx ON glyco_lift_exercises (lower(name))`,
   `CREATE TABLE IF NOT EXISTS glyco_lift_days (
     id TEXT PRIMARY KEY,
     day TEXT NOT NULL UNIQUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`,
-  `CREATE TABLE IF NOT EXISTS glyco_lift_blocks (
+  `CREATE TABLE IF NOT EXISTS glyco_lift_entries (
     id TEXT PRIMARY KEY,
     day_id TEXT NOT NULL REFERENCES glyco_lift_days (id) ON DELETE CASCADE,
-    move_id TEXT NOT NULL REFERENCES glyco_lift_moves (id),
+    exercise_id TEXT NOT NULL REFERENCES glyco_lift_exercises (id) ON DELETE CASCADE,
     position INTEGER NOT NULL
   )`,
-  `CREATE INDEX IF NOT EXISTS glyco_lift_blocks_day_idx ON glyco_lift_blocks (day_id)`,
-  `CREATE INDEX IF NOT EXISTS glyco_lift_blocks_move_idx ON glyco_lift_blocks (move_id)`,
+  `CREATE INDEX IF NOT EXISTS glyco_lift_entries_day_idx ON glyco_lift_entries (day_id)`,
+  `CREATE INDEX IF NOT EXISTS glyco_lift_entries_exercise_idx ON glyco_lift_entries (exercise_id)`,
   `CREATE TABLE IF NOT EXISTS glyco_lift_sets (
     id TEXT PRIMARY KEY,
-    block_id TEXT NOT NULL REFERENCES glyco_lift_blocks (id) ON DELETE CASCADE,
+    entry_id TEXT NOT NULL REFERENCES glyco_lift_entries (id) ON DELETE CASCADE,
     position INTEGER NOT NULL,
-    weight_text TEXT NOT NULL DEFAULT '',
-    weight_kg DOUBLE PRECISION,
+    strength TEXT NOT NULL DEFAULT '',
+    unit TEXT,
     reps INTEGER,
-    note TEXT,
     detail JSONB
   )`,
-  `CREATE INDEX IF NOT EXISTS glyco_lift_sets_block_idx ON glyco_lift_sets (block_id)`,
+  `CREATE INDEX IF NOT EXISTS glyco_lift_sets_entry_idx ON glyco_lift_sets (entry_id)`,
 ]
 
 async function seedSettings() {
@@ -318,6 +305,36 @@ async function seedSettings() {
   } catch (err) {
     if (!isDuplicate(err)) throw err
   }
+}
+
+async function migrateLiftSchema() {
+  const rows = await query<{ old: number }>(
+    `SELECT CASE WHEN (
+      to_regclass('public.glyco_lift_moves') IS NOT NULL
+      OR to_regclass('public.glyco_lift_blocks') IS NOT NULL
+      OR EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'glyco_lift_sets' AND column_name = 'note'
+      )
+      OR EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'glyco_lift_meta' AND column_name = 'gear_seeded'
+      )
+    ) THEN 1 ELSE 0 END AS old`,
+  )
+  if (Number(rows[0]?.old) !== 1) return
+  const drops = [
+    `DROP TABLE IF EXISTS glyco_lift_sets CASCADE`,
+    `DROP TABLE IF EXISTS glyco_lift_blocks CASCADE`,
+    `DROP TABLE IF EXISTS glyco_lift_entries CASCADE`,
+    `DROP TABLE IF EXISTS glyco_lift_days CASCADE`,
+    `DROP TABLE IF EXISTS glyco_lift_moves CASCADE`,
+    `DROP TABLE IF EXISTS glyco_lift_exercises CASCADE`,
+    `DROP TABLE IF EXISTS glyco_lift_bars CASCADE`,
+    `DROP TABLE IF EXISTS glyco_lift_plates CASCADE`,
+    `DROP TABLE IF EXISTS glyco_lift_meta CASCADE`,
+  ]
+  for (const statement of drops) await query(statement)
 }
 
 async function seedLiftGear() {
@@ -343,12 +360,25 @@ async function seedLiftGear() {
       ])
     }
   }
-  await query(`INSERT INTO glyco_lift_meta (id, gear_seeded) VALUES (1, TRUE) ON CONFLICT (id) DO NOTHING`)
+  const exercises = await query<{ id: string }>(`SELECT id FROM glyco_lift_exercises LIMIT 1`)
+  if (exercises.length === 0) {
+    const createdAt = new Date().toISOString()
+    for (let i = 0; i < DEFAULT_EXERCISES.length; i += 1) {
+      const item = DEFAULT_EXERCISES[i]
+      await query(
+        `INSERT INTO glyco_lift_exercises (id, name, part, kind, position, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6::timestamptz)`,
+        [randomUUID(), item.name, item.part, item.kind, i, createdAt],
+      )
+    }
+  }
+  await query(`INSERT INTO glyco_lift_meta (id, seeded) VALUES (1, TRUE) ON CONFLICT (id) DO NOTHING`)
 }
 
 function ensureDb(): Promise<void> {
   if (state.dbReady) return state.dbReady
   const pending = (async () => {
+    await migrateLiftSchema()
     for (const statement of SCHEMA) await query(statement)
     await seedSettings()
     await seedLiftGear()

@@ -1,12 +1,40 @@
-import { dayKey, formatDayLabel, fromTaipeiInput } from "./time"
+import { addCalendarDays, dayKey, formatDayLabel, fromTaipeiInput } from "./time"
 
-/** User-typed weight. Any text is stored; only a plain number charts as kilograms. */
-export function parseWeightKg(raw: string): number | null {
-  const text = raw.trim()
-  if (!/^\d+(?:\.\d+)?$/.test(text)) return null
-  const n = Number(text)
-  return Number.isFinite(n) ? n : null
-}
+export const LBS_TO_KG = 0.45359237
+
+export const DEFAULT_BAR_KG = [7, 15, 20]
+export const DEFAULT_PLATE_KG = [1.1, 2.3, 4.6, 5, 10, 11.3]
+
+export const PARTS = ["upper", "lower", "full"] as const
+export const KINDS = ["weight", "other"] as const
+export type BodyPart = (typeof PARTS)[number]
+export type Intensity = (typeof KINDS)[number]
+export type WeightUnit = "kg" | "lbs"
+
+export const PART_LABEL: Record<BodyPart, string> = { upper: "上半身", lower: "下半身", full: "全身" }
+export const KIND_LABEL: Record<Intensity, string> = { weight: "重量", other: "其他" }
+
+export const DEFAULT_EXERCISES: { name: string; part: BodyPart; kind: Intensity }[] = [
+  { name: "彈力帶輔助引體", part: "upper", kind: "other" },
+  { name: "負向引體", part: "upper", kind: "other" },
+  { name: "正手懸吊", part: "upper", kind: "other" },
+  { name: "反手懸吊", part: "upper", kind: "other" },
+  { name: "滑輪下拉", part: "upper", kind: "weight" },
+  { name: "水平引體", part: "upper", kind: "other" },
+  { name: "垂直引體", part: "upper", kind: "other" },
+  { name: "TRX 引體", part: "upper", kind: "other" },
+  { name: "二頭彎舉", part: "upper", kind: "weight" },
+  { name: "上斜伏地挺身", part: "upper", kind: "other" },
+  { name: "槓鈴肩推", part: "upper", kind: "weight" },
+  { name: "羅馬尼亞硬舉", part: "lower", kind: "weight" },
+  { name: "深蹲", part: "lower", kind: "weight" },
+  { name: "保加利亞分腿蹲", part: "lower", kind: "weight" },
+  { name: "六角槓硬舉", part: "full", kind: "weight" },
+  { name: "農夫走路", part: "full", kind: "weight" },
+  { name: "爬梯機", part: "full", kind: "other" },
+]
+
+export type LiftDetail = { barKg: number; rows: { kg: number; count: number }[] }
 
 export function roundKg(n: number): number {
   return Math.round(n * 100) / 100
@@ -17,9 +45,34 @@ export function formatKg(n: number): string {
   return Number.isFinite(rounded) ? String(rounded) : "0"
 }
 
-export type LiftDetail = {
-  barKg: number
-  rows: { kg: number; count: number }[]
+export function formatVolume(n: number): string {
+  const rounded = Math.round(n * 10) / 10
+  if (!Number.isFinite(rounded)) return "0"
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)
+}
+
+/** A whole-string plain number. `5號` and sums stay text. */
+export function parseAmount(raw: string): number | null {
+  const text = raw.trim()
+  if (!/^\d+(?:\.\d+)?$/.test(text)) return null
+  const n = Number(text)
+  return Number.isFinite(n) ? n : null
+}
+
+export function weightKg(strength: string, unit: WeightUnit | null): number | null {
+  const n = parseAmount(strength)
+  if (n == null) return null
+  return unit === "lbs" ? n * LBS_TO_KG : n
+}
+
+export function setVolumeKg(
+  set: { strength: string; unit: WeightUnit | null; reps: number | null },
+  kind: Intensity,
+): number {
+  if (kind !== "weight" || set.reps == null) return 0
+  const kg = weightKg(set.strength, set.unit)
+  if (kg == null) return 0
+  return kg * set.reps
 }
 
 export function detailTotal(detail: LiftDetail): number {
@@ -27,12 +80,12 @@ export function detailTotal(detail: LiftDetail): number {
   return roundKg(detail.barKg + side * 2)
 }
 
-/** `20 + (10×2 + 2.3×1)×2 = 64.6 kg` */
 export function freshDetail(plates: { kg: number }[]): LiftDetail {
   const kg = plates[0]?.kg
   return { barKg: 0, rows: kg == null ? [] : [{ kg, count: 1 }] }
 }
 
+/** `20 + (10×2 + 2.3×1)×2 = 64.6 kg` */
 export function detailFormula(detail: LiftDetail): string {
   const rows = detail.rows.filter((row) => row.count > 0 && row.kg > 0)
   const total = detailTotal({ barKg: detail.barKg, rows })
@@ -41,82 +94,128 @@ export function detailFormula(detail: LiftDetail): string {
   return `${formatKg(detail.barKg)} + (${inner})×2 = ${formatKg(total)} kg`
 }
 
-export function setShort(weightText: string, reps: number | null): string {
-  const weight = weightText.trim() || "自重"
-  if (reps == null) return weight
-  return `${weight}×${reps}`
+export function formatSetLine(
+  set: { strength: string; unit: WeightUnit | null; reps: number | null },
+  kind: Intensity,
+): string {
+  const text = set.strength.trim()
+  let strength = text || "—"
+  if (kind === "weight" && text && parseAmount(text) != null && set.unit) {
+    strength = `${text} ${set.unit === "lbs" ? "lbs" : "kg"}`
+  }
+  if (set.reps == null) return strength
+  return `${strength} × ${set.reps}`
 }
 
-export const DEFAULT_BAR_KG = [7, 15, 20]
-export const DEFAULT_PLATE_KG = [1.1, 2.3, 4.6, 5, 10, 11.3]
+export function formatLastStrength(
+  set: { strength: string; unit: WeightUnit | null },
+  kind: Intensity,
+): string {
+  const text = set.strength.trim()
+  if (!text) return "—"
+  if (kind === "weight" && parseAmount(text) != null && set.unit) {
+    return `${text} ${set.unit === "lbs" ? "lbs" : "kg"}`
+  }
+  return text
+}
 
 export type GearItem = { id: string; kg: number; position: number }
-export type LiftMove = { id: string; name: string; createdAt: string }
+export type Exercise = {
+  id: string
+  name: string
+  part: BodyPart
+  kind: Intensity
+  position: number
+  createdAt: string
+}
 export type LiftDay = { id: string; day: string; createdAt: string }
-export type LiftBlock = { id: string; dayId: string; moveId: string; position: number }
+export type LiftEntry = { id: string; dayId: string; exerciseId: string; position: number }
 export type LiftSet = {
   id: string
-  blockId: string
+  entryId: string
   position: number
-  weightText: string
-  weightKg: number | null
+  strength: string
+  unit: WeightUnit | null
   reps: number | null
-  note: string | null
   detail: LiftDetail | null
 }
-
 export type LiftFile = {
-  gearSeeded: boolean
+  seeded: boolean
   bars: GearItem[]
   plates: GearItem[]
-  moves: LiftMove[]
+  exercises: Exercise[]
   days: LiftDay[]
-  blocks: LiftBlock[]
+  entries: LiftEntry[]
   sets: LiftSet[]
 }
 
 export type GearView = { id: string; kg: number }
+export type ExerciseView = { id: string; name: string; part: BodyPart; kind: Intensity }
 export type SetView = {
   id: string
-  position: number
-  weightText: string
-  weightKg: number | null
+  strength: string
+  unit: WeightUnit | null
   reps: number | null
-  note: string | null
   detail: LiftDetail | null
-  formula: string | null
-  short: string
+  line: string
 }
-export type BlockView = {
+export type EntryView = {
   id: string
-  position: number
-  moveId: string
+  exerciseId: string
   name: string
-  last: { day: string; label: string; shorts: string[] } | null
+  part: BodyPart
+  kind: Intensity
   sets: SetView[]
 }
-export type DayView = {
-  day: string
-  label: string
-  today: boolean
-  blocks: BlockView[]
-  gear: { bars: GearView[]; plates: GearView[] }
-  moves: { id: string; name: string }[]
+export type LogView = { mode: "today" | "recent"; day: string; label: string; entries: EntryView[] }
+export type DraftSet = {
+  strength: string
+  unit: WeightUnit | null
+  reps: number | null
+  detail: LiftDetail | null
+}
+export type Board = {
+  today: string
+  heading: string
+  exercises: ExerciseView[]
+  bars: GearView[]
+  plates: GearView[]
+  previous: Record<string, DraftSet[]>
+  log: LogView | null
+}
+export type WindowStats = {
+  days: number
+  volumeKg: number
+  sets: Record<BodyPart, number>
 }
 export type HistoryDay = {
   day: string
   label: string
-  lines: { name: string; shorts: string[] }[]
+  count: number
+  exercises: { name: string; lines: string[] }[]
 }
-export type MovePoint = { day: string; label: string; value: number }
-export type MoveHistory = {
-  move: { id: string; name: string }
-  unit: "kg" | "reps" | null
-  series: MovePoint[]
-  sessions: { day: string; label: string; sets: SetView[] }[]
+export type HistoryExercise = {
+  id: string
+  name: string
+  part: BodyPart
+  kind: Intensity
+  lastDay: string | null
+  lastLabel: string | null
+  lastStrength: string | null
 }
-
+export type HistoryView = {
+  stats: { week: WindowStats; month: WindowStats }
+  days: HistoryDay[]
+  exercises: HistoryExercise[]
+}
+export type ExerciseHistory = {
+  exercise: ExerciseView
+  series: { day: string; label: string; value: number }[]
+  sessions: { day: string; label: string; lines: string[] }[]
+}
+export type Catalog = { exercises: ExerciseView[]; bars: GearView[]; plates: GearView[] }
 export type LiftResult<T> = { ok: true; data: T } | { ok: false; detail: string }
+export type SetInput = DraftSet
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
@@ -136,18 +235,63 @@ export function dayLabel(day: string, now = new Date()): string {
   return iso ? formatDayLabel(iso, now) : day
 }
 
-export function checkDay(day: string, now = new Date()): string | null {
-  if (!isDayKey(day)) return "日期不對"
-  if (day > taipeiToday(now)) return "不能記錄未來的日期"
-  return null
+export function formatTrainingDate(day: string): string {
+  if (!isDayKey(day)) return day
+  const [y, m, d] = day.split("-").map(Number)
+  const date = new Date(`${day}T12:00:00+08:00`)
+  const weekday = new Intl.DateTimeFormat("zh-TW", { timeZone: "Asia/Taipei", weekday: "short" }).format(date)
+  return `${y}年${m}月${d}日 ${weekday}`
 }
 
 export function normalizeName(raw: string): string {
   return raw.trim().replace(/\s+/g, " ")
 }
 
-function namesMatch(a: string, b: string): boolean {
-  return a.toLowerCase() === b.toLowerCase()
+export function defaultLiftFile(newId: () => string): LiftFile {
+  const now = new Date().toISOString()
+  return {
+    seeded: true,
+    bars: DEFAULT_BAR_KG.map((kg, position) => ({ id: newId(), kg, position })),
+    plates: DEFAULT_PLATE_KG.map((kg, position) => ({ id: newId(), kg, position })),
+    exercises: DEFAULT_EXERCISES.map((item, position) => ({
+      id: newId(),
+      name: item.name,
+      part: item.part,
+      kind: item.kind,
+      position,
+      createdAt: now,
+    })),
+    days: [],
+    entries: [],
+    sets: [],
+  }
+}
+
+export function normalizeLiftFile(raw: unknown, newId: () => string): { file: LiftFile; changed: boolean } {
+  if (!isLiftFile(raw)) return { file: defaultLiftFile(newId), changed: true }
+  if (raw.seeded) return { file: raw, changed: false }
+  const next = structuredClone(raw)
+  const seeded = defaultLiftFile(newId)
+  if (next.bars.length === 0) next.bars = seeded.bars
+  if (next.plates.length === 0) next.plates = seeded.plates
+  if (next.exercises.length === 0) next.exercises = seeded.exercises
+  next.seeded = true
+  return { file: next, changed: true }
+}
+
+function isLiftFile(raw: unknown): raw is LiftFile {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false
+  if ("moves" in raw || "gearSeeded" in raw) return false
+  const body = raw as Partial<LiftFile>
+  return (
+    typeof body.seeded === "boolean" &&
+    Array.isArray(body.bars) &&
+    Array.isArray(body.plates) &&
+    Array.isArray(body.exercises) &&
+    Array.isArray(body.days) &&
+    Array.isArray(body.entries) &&
+    Array.isArray(body.sets)
+  )
 }
 
 function clone(data: LiftFile): LiftFile {
@@ -158,136 +302,208 @@ function byPosition<T extends { position: number; id: string }>(items: T[]): T[]
   return [...items].sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))
 }
 
+function namesMatch(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase()
+}
+
 export function gearList(items: GearItem[]): GearView[] {
   return byPosition(items).map((item) => ({ id: item.id, kg: item.kg }))
 }
 
-function toSetView(set: LiftSet): SetView {
+export function exerciseList(items: Exercise[]): ExerciseView[] {
+  const order: Record<BodyPart, number> = { upper: 0, lower: 1, full: 2 }
+  return [...items]
+    .sort((a, b) => order[a.part] - order[b.part] || a.position - b.position || a.name.localeCompare(b.name, "zh-Hant"))
+    .map((item) => ({ id: item.id, name: item.name, part: item.part, kind: item.kind }))
+}
+
+function setsOf(data: LiftFile, entryId: string): LiftSet[] {
+  return byPosition(data.sets.filter((set) => set.entryId === entryId))
+}
+
+function entriesOf(data: LiftFile, dayId: string): LiftEntry[] {
+  return byPosition(data.entries.filter((entry) => entry.dayId === dayId))
+}
+
+function exerciseOf(data: LiftFile, id: string): Exercise | undefined {
+  return data.exercises.find((item) => item.id === id)
+}
+
+function toSetView(set: LiftSet, kind: Intensity): SetView {
   return {
     id: set.id,
-    position: set.position,
-    weightText: set.weightText,
-    weightKg: parseWeightKg(set.weightText),
+    strength: set.strength,
+    unit: set.unit,
     reps: set.reps,
-    note: set.note,
     detail: set.detail,
-    formula: set.detail ? detailFormula(set.detail) : null,
-    short: setShort(set.weightText, set.reps),
+    line: formatSetLine(set, kind),
   }
 }
 
-function setsOf(data: LiftFile, blockId: string): LiftSet[] {
-  return byPosition(data.sets.filter((set) => set.blockId === blockId))
-}
-
-function previousVisit(data: LiftFile, moveId: string, day: string, now: Date): BlockView["last"] {
-  const dayIds = new Set(
-    data.blocks.filter((block) => block.moveId === moveId).map((block) => block.dayId),
-  )
-  const earlier = data.days
-    .filter((item) => dayIds.has(item.id) && item.day < day)
-    .sort((a, b) => b.day.localeCompare(a.day))
-  const prev = earlier[0]
-  if (!prev) return null
-  const blocks = byPosition(data.blocks.filter((block) => block.dayId === prev.id && block.moveId === moveId))
-  const shorts: string[] = []
-  for (const block of blocks) {
-    for (const set of setsOf(data, block.id)) shorts.push(setShort(set.weightText, set.reps))
-  }
-  return { day: prev.day, label: dayLabel(prev.day, now), shorts }
-}
-
-export function buildDayView(data: LiftFile, day: string, now = new Date()): DayView {
-  const found = data.days.find((item) => item.day === day)
-  const blocks = found
-    ? byPosition(data.blocks.filter((block) => block.dayId === found.id))
-    : []
+function toDraft(set: LiftSet): DraftSet {
   return {
-    day,
-    label: dayLabel(day, now),
-    today: day === taipeiToday(now),
-    gear: { bars: gearList(data.bars), plates: gearList(data.plates) },
-    moves: [...data.moves]
-      .sort((a, b) => a.name.localeCompare(b.name, "zh-Hant"))
-      .map((move) => ({ id: move.id, name: move.name })),
-    blocks: blocks.map((block) => {
-      const move = data.moves.find((item) => item.id === block.moveId)
-      return {
-        id: block.id,
-        position: block.position,
-        moveId: block.moveId,
-        name: move?.name ?? "動作",
-        last: previousVisit(data, block.moveId, day, now),
-        sets: setsOf(data, block.id).map(toSetView),
-      }
-    }),
+    strength: set.strength,
+    unit: set.unit,
+    reps: set.reps,
+    detail: set.detail ? structuredClone(set.detail) : null,
   }
 }
 
-export function buildHistory(data: LiftFile, now = new Date()): HistoryDay[] {
-  const days = [...data.days].sort((a, b) => b.day.localeCompare(a.day))
-  const out: HistoryDay[] = []
+function entryView(data: LiftFile, entry: LiftEntry): EntryView | null {
+  const exercise = exerciseOf(data, entry.exerciseId)
+  if (!exercise) return null
+  return {
+    id: entry.id,
+    exerciseId: exercise.id,
+    name: exercise.name,
+    part: exercise.part,
+    kind: exercise.kind,
+    sets: setsOf(data, entry.id).map((set) => toSetView(set, exercise.kind)),
+  }
+}
+
+function logForDay(data: LiftFile, day: LiftDay, mode: LogView["mode"], now: Date): LogView | null {
+  const entries = entriesOf(data, day.id)
+    .map((entry) => entryView(data, entry))
+    .filter((entry): entry is EntryView => entry != null)
+  if (entries.length === 0) return null
+  return { mode, day: day.day, label: dayLabel(day.day, now), entries }
+}
+
+export function buildBoard(data: LiftFile, now = new Date()): Board {
+  const today = taipeiToday(now)
+  const todayRow = data.days.find((item) => item.day === today)
+  const todayLog = todayRow ? logForDay(data, todayRow, "today", now) : null
+  let log = todayLog
+  if (!log) {
+    const past = [...data.days].filter((item) => item.day < today).sort((a, b) => b.day.localeCompare(a.day))
+    for (const day of past) {
+      log = logForDay(data, day, "recent", now)
+      if (log) break
+    }
+  }
+  const previous: Record<string, DraftSet[]> = {}
+  for (const exercise of data.exercises) {
+    const draft = lastDraft(data, exercise.id, today)
+    if (draft) previous[exercise.id] = draft
+  }
+  return {
+    today,
+    heading: formatTrainingDate(today),
+    exercises: exerciseList(data.exercises),
+    bars: gearList(data.bars),
+    plates: gearList(data.plates),
+    previous,
+    log,
+  }
+}
+
+function lastDraft(data: LiftFile, exerciseId: string, today: string): DraftSet[] | null {
+  const days = [...data.days].filter((item) => item.day <= today).sort((a, b) => b.day.localeCompare(a.day))
   for (const day of days) {
-    const blocks = byPosition(data.blocks.filter((block) => block.dayId === day.id))
-    if (blocks.length === 0) continue
-    out.push({
-      day: day.day,
-      label: dayLabel(day.day, now),
-      lines: blocks.map((block) => ({
-        name: data.moves.find((move) => move.id === block.moveId)?.name ?? "動作",
-        shorts: setsOf(data, block.id).map((set) => setShort(set.weightText, set.reps)),
-      })),
-    })
+    const entries = entriesOf(data, day.id).filter((entry) => entry.exerciseId === exerciseId)
+    const last = entries[entries.length - 1]
+    if (!last) continue
+    const sets = setsOf(data, last.id)
+    if (sets.length === 0) continue
+    return sets.map(toDraft)
   }
-  return out
-}
-
-export function sessionBest(
-  sets: { weightText: string; reps: number | null }[],
-): { unit: "kg"; value: number } | { unit: "reps"; value: number } | null {
-  let bestKg: number | null = null
-  for (const set of sets) {
-    const kg = parseWeightKg(set.weightText)
-    if (kg != null && (bestKg == null || kg > bestKg)) bestKg = kg
-  }
-  if (bestKg != null) return { unit: "kg", value: bestKg }
-  let bestReps: number | null = null
-  for (const set of sets) {
-    if (set.reps != null && set.reps > 0 && (bestReps == null || set.reps > bestReps)) bestReps = set.reps
-  }
-  if (bestReps != null) return { unit: "reps", value: bestReps }
   return null
 }
 
-export function buildMoveHistory(data: LiftFile, moveId: string, now = new Date()): MoveHistory | null {
-  const move = data.moves.find((item) => item.id === moveId)
-  if (!move) return null
-  const sessions: MoveHistory["sessions"] = []
+function emptyStats(): WindowStats {
+  return { days: 0, volumeKg: 0, sets: { upper: 0, lower: 0, full: 0 } }
+}
+
+function inWindow(day: string, today: string, span: number): boolean {
+  return day >= addCalendarDays(today, -(span - 1)) && day <= today
+}
+
+export function buildHistory(data: LiftFile, now = new Date()): HistoryView {
+  const today = taipeiToday(now)
+  const week = emptyStats()
+  const month = emptyStats()
+  const days = [...data.days].sort((a, b) => b.day.localeCompare(a.day))
+  const historyDays: HistoryDay[] = []
+  for (const day of days) {
+    const entries = entriesOf(data, day.id)
+      .map((entry) => entryView(data, entry))
+      .filter((entry): entry is EntryView => entry != null)
+    if (entries.length === 0) continue
+    historyDays.push({
+      day: day.day,
+      label: dayLabel(day.day, now),
+      count: entries.length,
+      exercises: entries.map((entry) => ({ name: entry.name, lines: entry.sets.map((set) => set.line) })),
+    })
+    const windows = [
+      inWindow(day.day, today, 7) ? week : null,
+      inWindow(day.day, today, 28) ? month : null,
+    ].filter((item): item is WindowStats => item != null)
+    for (const stats of windows) stats.days += 1
+    for (const entry of entries) {
+      for (const stats of windows) {
+        stats.sets[entry.part] += entry.sets.length
+        for (const set of entry.sets) stats.volumeKg += setVolumeKg(set, entry.kind)
+      }
+    }
+  }
+  const lastByExercise = new Map<string, { day: string; set: LiftSet }>()
+  for (const day of [...days].reverse()) {
+    for (const entry of entriesOf(data, day.id)) {
+      const sets = setsOf(data, entry.id)
+      const set = sets[sets.length - 1]
+      if (set) lastByExercise.set(entry.exerciseId, { day: day.day, set })
+    }
+  }
+  const exercises = exerciseList(data.exercises)
+    .map((exercise) => {
+      const last = lastByExercise.get(exercise.id)
+      return {
+        ...exercise,
+        lastDay: last?.day ?? null,
+        lastLabel: last ? dayLabel(last.day, now) : null,
+        lastStrength: last ? formatLastStrength(last.set, exercise.kind) : null,
+      }
+    })
+    .sort((a, b) => {
+      if (a.lastDay && b.lastDay && a.lastDay !== b.lastDay) return b.lastDay.localeCompare(a.lastDay)
+      if (a.lastDay && !b.lastDay) return -1
+      if (!a.lastDay && b.lastDay) return 1
+      return 0
+    })
+  return { stats: { week, month }, days: historyDays, exercises }
+}
+
+export function buildExerciseHistory(data: LiftFile, exerciseId: string, now = new Date()): ExerciseHistory | null {
+  const exercise = exerciseOf(data, exerciseId)
+  if (!exercise) return null
+  const sessions: { day: string; label: string; sets: LiftSet[]; volume: number }[] = []
   const days = [...data.days].sort((a, b) => b.day.localeCompare(a.day))
   for (const day of days) {
-    const blocks = byPosition(data.blocks.filter((block) => block.dayId === day.id && block.moveId === moveId))
-    if (blocks.length === 0) continue
-    const sets = blocks.flatMap((block) => setsOf(data, block.id)).map(toSetView)
-    sessions.push({ day: day.day, label: dayLabel(day.day, now), sets })
+    const entries = entriesOf(data, day.id).filter((entry) => entry.exerciseId === exerciseId)
+    if (entries.length === 0) continue
+    const sets = entries.flatMap((entry) => setsOf(data, entry.id))
+    const volume = sets.reduce((sum, set) => sum + setVolumeKg(set, exercise.kind), 0)
+    sessions.push({ day: day.day, label: dayLabel(day.day, now), sets, volume })
   }
-  const ranked = [...sessions].reverse()
-  const points = ranked.map((session) => ({ session, best: sessionBest(session.sets) }))
-  const hasKg = points.some((point) => point.best?.unit === "kg")
-  const unit: MoveHistory["unit"] = hasKg ? "kg" : points.some((point) => point.best?.unit === "reps") ? "reps" : null
-  const series: MovePoint[] = []
-  for (const point of points) {
-    if (!point.best || point.best.unit !== unit) continue
-    series.push({ day: point.session.day, label: point.session.label, value: point.best.value })
+  const recent = sessions.slice(0, 20).reverse()
+  return {
+    exercise: { id: exercise.id, name: exercise.name, part: exercise.part, kind: exercise.kind },
+    series:
+      exercise.kind === "weight"
+        ? recent.map((session) => ({ day: session.day, label: session.label, value: session.volume }))
+        : [],
+    sessions: sessions.map((session) => ({
+      day: session.day,
+      label: session.label,
+      lines: session.sets.map((set) => formatSetLine(set, exercise.kind)),
+    })),
   }
-  return { move: { id: move.id, name: move.name }, unit, series, sessions }
 }
 
-function blankSet(id: string, blockId: string, position: number): LiftSet {
-  return { id, blockId, position, weightText: "", weightKg: null, reps: null, note: null, detail: null }
-}
-
-function copySet(set: LiftSet, id: string, blockId: string, position: number): LiftSet {
-  return { ...structuredClone(set), id, blockId, position }
+export function catalogOf(data: LiftFile): Catalog {
+  return { exercises: exerciseList(data.exercises), bars: gearList(data.bars), plates: gearList(data.plates) }
 }
 
 function parseGearKg(kg: number): number | null {
@@ -310,12 +526,7 @@ export function addGear(data: LiftFile, kind: "bars" | "plates", kg: number, new
   return { ok: true, data: next }
 }
 
-export function updateGear(
-  data: LiftFile,
-  kind: "bars" | "plates",
-  id: string,
-  kg: number,
-): LiftResult<LiftFile> {
+export function updateGear(data: LiftFile, kind: "bars" | "plates", id: string, kg: number): LiftResult<LiftFile> {
   const parsed = parseGearKg(kg)
   if (parsed == null) return { ok: false, detail: "重量要大於 0，而且不超過 500" }
   const next = clone(data)
@@ -337,78 +548,67 @@ export function deleteGear(data: LiftFile, kind: "bars" | "plates", id: string):
   return { ok: true, data: next }
 }
 
-export function addBlock(
+export function isPart(value: unknown): value is BodyPart {
+  return value === "upper" || value === "lower" || value === "full"
+}
+
+export function isKind(value: unknown): value is Intensity {
+  return value === "weight" || value === "other"
+}
+
+export function addExercise(
   data: LiftFile,
-  day: string,
   rawName: string,
+  part: BodyPart,
+  kind: Intensity,
   now: Date,
   newId: () => string,
 ): LiftResult<LiftFile> {
-  const problem = checkDay(day, now)
-  if (problem) return { ok: false, detail: problem }
   const name = normalizeName(rawName)
-  if (!name) return { ok: false, detail: "請輸入動作名稱" }
-  if (name.length > 40) return { ok: false, detail: "動作名稱最多 40 字" }
+  const problem = checkName(data, name, null)
+  if (problem) return { ok: false, detail: problem }
   const next = clone(data)
-  if (next.blocks.filter((block) => next.days.some((item) => item.id === block.dayId && item.day === day)).length >= 40) {
-    return { ok: false, detail: "一天最多 40 個動作" }
-  }
-  let move = next.moves.find((item) => namesMatch(item.name, name))
-  if (!move) {
-    move = { id: newId(), name, createdAt: now.toISOString() }
-    next.moves.push(move)
-  }
-  let dayRow = next.days.find((item) => item.day === day)
-  if (!dayRow) {
-    dayRow = { id: newId(), day, createdAt: now.toISOString() }
-    next.days.push(dayRow)
-  }
-  const blockId = newId()
-  const position = next.blocks
-    .filter((block) => block.dayId === dayRow.id)
-    .reduce((max, block) => Math.max(max, block.position), -1) + 1
-  next.blocks.push({ id: blockId, dayId: dayRow.id, moveId: move.id, position })
-  const sources = next.days
-    .filter((item) => item.day < day || item.id === dayRow.id)
-    .sort((a, b) => b.day.localeCompare(a.day) || b.id.localeCompare(a.id))
-  let copied = false
-  for (const earlier of sources) {
-    const blocks = byPosition(
-      next.blocks.filter((block) => block.dayId === earlier.id && block.moveId === move.id && block.id !== blockId),
-    )
-    if (blocks.length === 0) continue
-    let index = 0
-    for (const block of blocks) {
-      for (const set of setsOf(next, block.id)) {
-        next.sets.push(copySet(set, newId(), blockId, index))
-        index += 1
-      }
-    }
-    copied = true
-    break
-  }
-  if (!copied) next.sets.push(blankSet(newId(), blockId, 0))
+  if (next.exercises.length >= 80) return { ok: false, detail: "動作最多 80 個" }
+  const position = next.exercises.reduce((max, item) => Math.max(max, item.position), -1) + 1
+  next.exercises.push({ id: newId(), name, part, kind, position, createdAt: now.toISOString() })
   return { ok: true, data: next }
 }
 
-export function deleteBlock(data: LiftFile, blockId: string): LiftResult<LiftFile> {
+export function updateExercise(
+  data: LiftFile,
+  id: string,
+  rawName: string,
+  part: BodyPart,
+  kind: Intensity,
+): LiftResult<LiftFile> {
+  const name = normalizeName(rawName)
+  const problem = checkName(data, name, id)
+  if (problem) return { ok: false, detail: problem }
   const next = clone(data)
-  if (!next.blocks.some((block) => block.id === blockId)) return { ok: false, detail: "找不到這個動作" }
-  next.blocks = next.blocks.filter((block) => block.id !== blockId)
-  next.sets = next.sets.filter((set) => set.blockId !== blockId)
+  const item = next.exercises.find((exercise) => exercise.id === id)
+  if (!item) return { ok: false, detail: "找不到這個動作" }
+  item.name = name
+  item.part = part
+  item.kind = kind
   return { ok: true, data: next }
 }
 
-export function addSet(data: LiftFile, blockId: string, newId: () => string): LiftResult<LiftFile> {
+export function deleteExercise(data: LiftFile, id: string): LiftResult<LiftFile> {
   const next = clone(data)
-  const block = next.blocks.find((item) => item.id === blockId)
-  if (!block) return { ok: false, detail: "找不到這個動作" }
-  const existing = setsOf(next, blockId)
-  if (existing.length >= 30) return { ok: false, detail: "一組動作最多 30 組" }
-  const position = existing.reduce((max, set) => Math.max(max, set.position), -1) + 1
-  const last = existing[existing.length - 1]
-  next.sets.push(last ? copySet(last, newId(), blockId, position) : blankSet(newId(), blockId, position))
+  if (!next.exercises.some((exercise) => exercise.id === id)) return { ok: false, detail: "找不到這個動作" }
+  const entryIds = new Set(next.entries.filter((entry) => entry.exerciseId === id).map((entry) => entry.id))
+  next.exercises = next.exercises.filter((exercise) => exercise.id !== id)
+  next.entries = next.entries.filter((entry) => entry.exerciseId !== id)
+  next.sets = next.sets.filter((set) => !entryIds.has(set.entryId))
+  dropEmptyDays(next)
   return { ok: true, data: next }
+}
+
+function checkName(data: LiftFile, name: string, ignoreId: string | null): string | null {
+  if (!name) return "請輸入動作名稱"
+  if (name.length > 40) return "動作名稱最多 40 字"
+  if (data.exercises.some((item) => item.id !== ignoreId && namesMatch(item.name, name))) return "已經有這個動作"
+  return null
 }
 
 function parseJson(text: string): unknown {
@@ -446,37 +646,104 @@ function validDetail(detail: LiftDetail): string | null {
   return null
 }
 
-export type SetInput = {
-  weightText: string
-  reps: number | null
-  note: string | null
-  detail: LiftDetail | null
+export function readSetInputs(value: unknown, kind: Intensity): LiftResult<SetInput[]> {
+  if (!Array.isArray(value) || value.length === 0) return { ok: false, detail: "至少要有一組" }
+  if (value.length > 30) return { ok: false, detail: "一次最多 30 組" }
+  const sets: SetInput[] = []
+  for (const item of value) {
+    const parsed = readOneSet(item, kind)
+    if (!parsed.ok) return parsed
+    sets.push(parsed.data)
+  }
+  return { ok: true, data: sets }
 }
 
-export function updateSet(data: LiftFile, setId: string, input: SetInput): LiftResult<LiftFile> {
-  if (input.weightText.length > 80) return { ok: false, detail: "重量最多 80 字" }
-  if (input.reps != null && (!Number.isInteger(input.reps) || input.reps < 0 || input.reps > 999)) {
-    return { ok: false, detail: "次數要是 0 到 999 的整數" }
+function readOneSet(value: unknown, kind: Intensity): LiftResult<SetInput> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false, detail: "組數格式不對" }
+  const body = value as { strength?: unknown; unit?: unknown; reps?: unknown; detail?: unknown }
+  if (typeof body.strength !== "string") return { ok: false, detail: "強度要是文字" }
+  if (body.strength.trim().length > 80) return { ok: false, detail: "強度最多 80 字" }
+  let reps: number | null = null
+  if (body.reps != null) {
+    if (typeof body.reps !== "number" || !Number.isInteger(body.reps)) return { ok: false, detail: "次數要是整數" }
+    reps = body.reps
   }
-  if (input.note && input.note.length > 200) return { ok: false, detail: "備註最多 200 字" }
-  if (input.detail) {
-    const problem = validDetail(input.detail)
+  if (reps != null && (reps < 0 || reps > 999)) return { ok: false, detail: "次數要是 0 到 999 的整數" }
+  let unit: WeightUnit | null = null
+  if (kind === "weight") {
+    unit = body.unit === "lbs" ? "lbs" : "kg"
+  }
+  let detail: LiftDetail | null = null
+  if (kind === "weight" && unit === "kg" && body.detail != null) {
+    detail = parseDetail(body.detail)
+    if (!detail) return { ok: false, detail: "詳細記錄的格式不對" }
+    const problem = validDetail(detail)
     if (problem) return { ok: false, detail: problem }
   }
+  return { ok: true, data: { strength: body.strength.trim(), unit, reps, detail } }
+}
+
+export function recordEntry(
+  data: LiftFile,
+  exerciseId: string,
+  sets: SetInput[],
+  now: Date,
+  newId: () => string,
+): LiftResult<LiftFile> {
+  const exercise = exerciseOf(data, exerciseId)
+  if (!exercise) return { ok: false, detail: "找不到這個動作" }
+  const checked = readSetInputs(sets, exercise.kind)
+  if (!checked.ok) return checked
   const next = clone(data)
-  const set = next.sets.find((item) => item.id === setId)
-  if (!set) return { ok: false, detail: "找不到這一組" }
-  set.weightText = input.weightText
-  set.weightKg = parseWeightKg(input.weightText)
-  set.reps = input.reps
-  set.note = input.note
-  set.detail = input.detail ? structuredClone(input.detail) : null
+  const today = taipeiToday(now)
+  let day = next.days.find((item) => item.day === today)
+  if (!day) {
+    day = { id: newId(), day: today, createdAt: now.toISOString() }
+    next.days.push(day)
+  }
+  if (entriesOf(next, day.id).length >= 40) return { ok: false, detail: "一天最多 40 個動作" }
+  const entryId = newId()
+  const position = next.entries.filter((entry) => entry.dayId === day.id).reduce((max, entry) => Math.max(max, entry.position), -1) + 1
+  next.entries.push({ id: entryId, dayId: day.id, exerciseId, position })
+  checked.data.forEach((set, index) => next.sets.push(makeSet(newId(), entryId, index, set)))
   return { ok: true, data: next }
 }
 
-export function deleteSet(data: LiftFile, setId: string): LiftResult<LiftFile> {
+export function replaceEntry(data: LiftFile, entryId: string, sets: SetInput[], newId: () => string): LiftResult<LiftFile> {
+  const entry = data.entries.find((item) => item.id === entryId)
+  if (!entry) return { ok: false, detail: "找不到這筆紀錄" }
+  const exercise = exerciseOf(data, entry.exerciseId)
+  if (!exercise) return { ok: false, detail: "找不到這個動作" }
+  const checked = readSetInputs(sets, exercise.kind)
+  if (!checked.ok) return checked
   const next = clone(data)
-  if (!next.sets.some((set) => set.id === setId)) return { ok: false, detail: "找不到這一組" }
-  next.sets = next.sets.filter((set) => set.id !== setId)
+  next.sets = next.sets.filter((set) => set.entryId !== entryId)
+  checked.data.forEach((set, index) => next.sets.push(makeSet(newId(), entryId, index, set)))
   return { ok: true, data: next }
+}
+
+export function deleteEntry(data: LiftFile, entryId: string): LiftResult<LiftFile> {
+  const next = clone(data)
+  if (!next.entries.some((entry) => entry.id === entryId)) return { ok: false, detail: "找不到這筆紀錄" }
+  next.entries = next.entries.filter((entry) => entry.id !== entryId)
+  next.sets = next.sets.filter((set) => set.entryId !== entryId)
+  dropEmptyDays(next)
+  return { ok: true, data: next }
+}
+
+function makeSet(id: string, entryId: string, position: number, input: SetInput): LiftSet {
+  return {
+    id,
+    entryId,
+    position,
+    strength: input.strength,
+    unit: input.unit,
+    reps: input.reps,
+    detail: input.detail ? structuredClone(input.detail) : null,
+  }
+}
+
+function dropEmptyDays(data: LiftFile) {
+  const used = new Set(data.entries.map((entry) => entry.dayId))
+  data.days = data.days.filter((day) => used.has(day.id))
 }

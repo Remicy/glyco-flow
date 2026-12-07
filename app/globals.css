@@ -483,6 +483,7 @@ a { color: inherit; }
 }
 
 .icon-act:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }
+.icon-act:disabled { opacity: 0.35; cursor: default; }
 .icon-act.hot { color: #ff5d6c; background: rgba(255, 93, 108, 0.14); }
 
 .text-btn {
@@ -697,34 +698,19 @@ a { color: inherit; }
 
 .tabbar a[aria-current="page"] { color: var(--liver); }
 
-.add-hit { font-size: 28px; line-height: 1; }
+.seg.two { grid-template-columns: 1fr 1fr; }
 
-.date-nav {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 8px;
-  align-items: center;
-  margin-top: 8px;
-}
+.composer { margin-top: 4px; }
+.kind-line { margin-top: 0; }
+.composer .btn.solid { margin-top: 8px; }
 
-.date-nav button, .chip-row button, .stepper button, .suggest-list button {
-  min-height: 44px;
-  border-radius: 12px;
-  border: 1px solid var(--line);
-  background: transparent;
-  color: var(--text);
-  cursor: pointer;
-}
-
-.date-nav button:disabled { opacity: 0.4; }
-
-.date-nav input[type="date"] {
-  display: block;
-  -webkit-appearance: none;
-  appearance: none;
-}
-
-.date-nav input, .field select {
+.field select,
+.set-line input,
+.strength input,
+.new-move input,
+.ex-row input,
+.ex-add input,
+.ex-meta select {
   width: 100%;
   min-width: 0;
   border: 1px solid var(--line);
@@ -736,17 +722,30 @@ a { color: inherit; }
   font-size: 16px;
 }
 
-.day-caption { text-align: center; margin: 8px 0 4px; }
+.chip-row button, .stepper button {
+  min-height: 40px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.new-move { display: grid; gap: 8px; margin-bottom: 8px; }
+.ex-add { display: grid; gap: 8px; margin-top: 8px; }
+.ex-row { display: grid; gap: 6px; margin-bottom: 12px; }
+.ex-meta { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) auto; gap: 6px; align-items: center; }
+.ex-meta .btn { width: auto; min-height: 44px; padding: 0 14px; }
 
 .lift-card {
-  margin-top: 16px;
+  margin-top: 12px;
   padding: 12px 12px 4px;
   border-radius: 18px;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid var(--line);
 }
 
-.lift-card h2 { font-size: 1.05rem; }
+.lift-card h3 { font-size: 1rem; }
 
 .lift-head, .set-tools, .gear-row, .plate-row {
   display: flex;
@@ -755,16 +754,42 @@ a { color: inherit; }
   gap: 8px;
 }
 
-.last-time, .set-index, .gear-title {
-  color: var(--muted);
-  font-size: 13px;
+.last-time, .gear-title { color: var(--muted); font-size: 13px; }
+.set-tools { justify-content: flex-start; }
+.set-tools .btn { width: auto; min-height: 40px; padding: 0 16px; }
+
+.set-block { padding: 4px 0 2px; }
+.set-editor .text-btn { min-height: 36px; }
+
+.set-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px 36px;
+  gap: 6px;
+  align-items: center;
 }
 
-.last-time { margin-top: 2px; }
+.strength { position: relative; }
+.strength input { padding-right: 48px; }
+.unit {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  bottom: 4px;
+  min-width: 40px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.unit:disabled { opacity: 1; cursor: default; }
 
-.set-block { padding: 10px 0; border-top: 1px solid rgba(255, 255, 255, 0.06); }
-.set-grid { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; }
-.set-tools { justify-content: flex-start; }
+.set-lines { list-style: none; padding: 0; margin: 8px 0; }
+.set-lines li { font-variant-numeric: tabular-nums; font-size: 15px; padding: 2px 0; }
+
+.log-list { margin-top: 18px; }
 
 .detail-panel { margin: 4px 0 8px; }
 .chip-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
@@ -801,19 +826,63 @@ a { color: inherit; }
   font-size: 14px;
 }
 
-.suggest-list { display: grid; gap: 8px; margin-bottom: 12px; }
-.suggest-list button { text-align: left; padding: 0 12px; }
-
-.history-seg { grid-template-columns: 1fr 1fr; margin-top: 8px; }
-.history-day {
-  display: grid;
-  gap: 4px;
-  padding: 12px 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  text-decoration: none;
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
+.stat-card {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.04);
 }
-.history-line { color: var(--text); font-size: 14px; }
-.history-set { margin: 8px 0; }
+.stat-card h2 { color: var(--muted); font-size: 13px; font-weight: 600; }
+.stat-days { font-size: 1.35rem; font-weight: 700; margin: 2px 0; }
+.stat-card p { color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+.day-card { border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+.day-card > button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 52px;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+}
+.day-body { padding: 0 0 10px; }
+.day-name { font-weight: 700; margin-top: 4px; }
+.history-set { margin: 12px 0; }
+
+.move-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.move-card {
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  padding: 10px;
+  min-height: 84px;
+  color: var(--text);
+  cursor: pointer;
+}
+.move-card strong { display: block; font-size: 14px; line-height: 1.35; }
+.move-card span { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+.popup-page {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  overflow: auto;
+  background:
+    radial-gradient(90% 42% at 50% -12%, rgba(255, 176, 32, 0.16), transparent 55%),
+    var(--bg);
+  padding: calc(8px + env(safe-area-inset-top)) 0 calc(24px + env(safe-area-inset-bottom));
+}
+.popup-head { display: flex; align-items: center; gap: 8px; min-height: 52px; }
+.popup-head h1 { font-size: 1.15rem; }
 
 .lift-chart { margin: 8px 0 16px; }
 .lift-chart figcaption { color: var(--muted); font-size: 13px; margin-bottom: 6px; }

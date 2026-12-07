@@ -1,9 +1,15 @@
+function tick(n: number): string {
+  const rounded = Math.round(n * 10) / 10
+  if (!Number.isFinite(rounded)) return "0"
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)
+}
+
 export function LiftChart({
   points,
-  unit,
+  caption,
 }: {
   points: { label: string; value: number }[]
-  unit: "kg" | "reps"
+  caption: string
 }) {
   if (points.length === 0) return <p className="fine">這個動作還沒有可畫的紀錄。</p>
   const values = points.map((point) => point.value)
@@ -13,7 +19,7 @@ export function LiftChart({
   const hi = min === max ? max + 1 : max
   const width = 320
   const height = 148
-  const pad = { l: 40, r: 12, t: 16, b: 10 }
+  const pad = { l: 44, r: 12, t: 16, b: 10 }
   const innerW = width - pad.l - pad.r
   const innerH = height - pad.t - pad.b
   const x = (index: number) => pad.l + (points.length === 1 ? innerW / 2 : (index / (points.length - 1)) * innerW)
@@ -21,18 +27,17 @@ export function LiftChart({
   const path = points
     .map((point, index) => `${index === 0 ? "M" : "L"}${x(index).toFixed(1)},${y(point.value).toFixed(1)}`)
     .join(" ")
-  const unitLabel = unit === "kg" ? "公斤" : "次數"
   return (
     <figure className="lift-chart">
-      <figcaption>最好一組（{unitLabel}）</figcaption>
-      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`最好一組，單位${unitLabel}`}>
+      <figcaption>{caption}</figcaption>
+      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={caption}>
         <line className="lift-axis" x1={pad.l} y1={pad.t} x2={pad.l} y2={height - pad.b} />
         <line className="lift-axis" x1={pad.l} y1={height - pad.b} x2={width - pad.r} y2={height - pad.b} />
         <text className="lift-tick" x="0" y={y(hi) + 4}>
-          {hi}
+          {tick(hi)}
         </text>
         <text className="lift-tick" x="0" y={y(lo) + 4}>
-          {lo}
+          {tick(lo)}
         </text>
         <path d={path} fill="none" stroke="#ffb020" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
         {points.map((point, index) => (
@@ -46,7 +51,7 @@ export function LiftChart({
       <ul className="sr-only">
         {points.map((point) => (
           <li key={`${point.label}-${point.value}`}>
-            {point.label} {point.value} {unitLabel}
+            {point.label} {tick(point.value)} 公斤
           </li>
         ))}
       </ul>

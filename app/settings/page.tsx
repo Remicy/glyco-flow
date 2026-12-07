@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState, type FormEvent } from "react"
+import { ExerciseEditor } from "@/components/exercise-editor"
 import { GearEditor } from "@/components/gear-editor"
 import { TabBar } from "@/components/tab-bar"
 import { ApiError, api } from "@/lib/client"
@@ -284,6 +285,7 @@ export default function SettingsPage() {
                 {busy ? "儲存中…" : "儲存"}
               </button>
             </form>
+            <ExerciseEditor />
             <GearEditor />
             <button type="button" className="btn ghost logout" onClick={() => void logout()}>
               登出

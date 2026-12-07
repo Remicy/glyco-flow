@@ -1,79 +1,121 @@
 "use client"
 
-import { Suspense, useEffect, useRef, useState } from "react"
-import { useRouter, useSearchParams } from "next/navigation"
+import { useEffect, useRef, useState } from "react"
 import { TabBar } from "@/components/tab-bar"
 import { ApiError, api } from "@/lib/client"
 import {
+  KIND_LABEL,
+  PART_LABEL,
+  PARTS,
+  KINDS,
   detailFormula,
   detailTotal,
   formatKg,
   freshDetail,
-  isDayKey,
-  taipeiToday,
-  type DayView,
+  type Board,
+  type BodyPart,
+  type Catalog,
+  type DraftSet,
+  type EntryView,
+  type Intensity,
   type LiftDetail,
 } from "@/lib/lift"
-import { addCalendarDays } from "@/lib/time"
 
-export default function TrainPage() {
-  return (
-    <Suspense
-      fallback={
-        <div className="page with-tabs">
-          <p className="fine load-note">載入中…</p>
-          <TabBar />
-        </div>
-      }
-    >
-      <TrainScreen />
-    </Suspense>
-  )
+type Row = {
+  key: string
+  strength: string
+  reps: string
+  unit: "kg" | "lbs"
+  detailOn: boolean
+  detail: LiftDetail
 }
 
-function TrainScreen() {
-  const router = useRouter()
-  const params = useSearchParams()
-  const today = taipeiToday()
-  const requested = params.get("day")
-  const day = requested && isDayKey(requested) && requested <= today ? requested : today
-  const [view, setView] = useState<DayView | null>(null)
+export default function TrainPage() {
   const [phase, setPhase] = useState<"load" | "ready" | "error">("load")
+  const [board, setBoard] = useState<Board | null>(null)
+  const [pick, setPick] = useState("")
+  const [rows, setRows] = useState<Row[]>([])
+  const [newName, setNewName] = useState("")
+  const [newPart, setNewPart] = useState<BodyPart>("upper")
+  const [newKind, setNewKind] = useState<Intensity>("other")
   const [error, setError] = useState<string | null>(null)
-  const [adding, setAdding] = useState(false)
-  const [confirmBlock, setConfirmBlock] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const keys = useRef(0)
+
+  function nextKey() {
+    keys.current += 1
+    return `row-${keys.current}`
+  }
 
   useEffect(() => {
-    let cancel = false
-    setPhase("load")
-    setView(null)
-    api<DayView>(`/api/training/days/${day}`)
-      .then((next) => {
-        if (cancel) return
-        setView(next)
+    api<Board>("/api/training/board")
+      .then((data) => {
+        setBoard(data)
         setPhase("ready")
       })
       .catch((err: unknown) => {
-        if (cancel || (err instanceof ApiError && err.status === 401)) return
+        if (err instanceof ApiError && err.status === 401) return
         setPhase("error")
       })
-    return () => {
-      cancel = true
-    }
-  }, [day])
+  }, [])
 
-  function go(next: string) {
-    if (!isDayKey(next) || next > today) return
-    router.push(next === today ? "/train" : `/train?day=${next}`)
+  function choose(value: string) {
+    setPick(value)
+    setError(null)
+    if (!board || !value || value === "new") {
+      setRows([])
+      return
+    }
+    const previous = board.previous[value]
+    const source = previous && previous.length > 0 ? previous : [null]
+    setRows(source.map((set) => rowFrom(set, board.plates, nextKey())))
   }
 
-  async function mutate(path: string, init?: RequestInit) {
+  const exercise = board?.exercises.find((item) => item.id === pick) ?? null
+
+  async function addExercise() {
+    const name = newName.trim()
+    if (!name) {
+      setError("請輸入動作名稱")
+      return
+    }
+    setBusy(true)
     try {
-      setView(await api<DayView>(path, init))
+      const saved = await api<{ catalog: Catalog; id: string }>("/api/training/exercises", {
+        method: "POST",
+        body: JSON.stringify({ name, part: newPart, kind: newKind }),
+      })
+      setBoard((current) => (current ? { ...current, exercises: saved.catalog.exercises } : current))
+      setPick(saved.id)
+      setRows(board ? [rowFrom(null, board.plates, nextKey())] : [])
+      setNewName("")
       setError(null)
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return
-      setError(err instanceof ApiError ? err.detail : "沒有寫入，請再試一次")
+      setError(err instanceof ApiError ? err.detail : "沒有加入")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function record() {
+    if (!exercise) return
+    const sets = rowsToSets(rows, exercise.kind)
+    if (!sets.ok) {
+      setError(sets.detail)
+      return
+    }
+    setBusy(true)
+    try {
+      setBoard(await api<Board>("/api/training/entries", { method: "POST", body: JSON.stringify({ exerciseId: exercise.id, sets: sets.sets }) }))
+      setPick("")
+      setRows([])
+      setError(null)
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return
+      setError(err instanceof ApiError ? err.detail : "沒有寫入")
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -83,400 +125,490 @@ function TrainScreen() {
         <div className="col head">
           <div className="brand">
             <h1>訓練</h1>
+            {board && <p className="now">{board.heading}</p>}
           </div>
-          <button type="button" className="icon-btn add-hit" aria-label="加入動作" onClick={() => setAdding(true)}>
-            ＋
-          </button>
         </div>
       </header>
-      <main className="col">
-        <div className="date-nav">
-          <button type="button" onClick={() => go(addCalendarDays(day, -1))}>
-            前一天
-          </button>
-          <label>
-            <span className="sr-only">日期</span>
-            <input type="date" value={day} max={today} onChange={(event) => go(event.target.value)} />
-          </label>
-          <button type="button" onClick={() => go(addCalendarDays(day, 1))} disabled={day === today}>
-            後一天
-          </button>
-        </div>
-        {view && <p className="now day-caption">{view.label}</p>}
-        {error && <p className="form-error">{error}</p>}
+      <main className="col stack">
         {phase === "load" && <p className="fine">載入中…</p>}
         {phase === "error" && (
           <div className="empty">
             <p>讀取失敗</p>
-            <button type="button" className="btn solid" onClick={() => go(day)}>
+            <button type="button" className="btn solid" onClick={() => window.location.reload()}>
               再試一次
             </button>
           </div>
         )}
-        {phase === "ready" && view && view.blocks.length === 0 && (
-          <div className="empty">
-            <p>這天還沒有訓練。</p>
-            <button type="button" className="btn solid" onClick={() => setAdding(true)}>
-              加入動作
-            </button>
-          </div>
-        )}
-        {phase === "ready" &&
-          view &&
-          view.blocks.map((block) => (
-            <section className="lift-card" key={block.id}>
-              <div className="lift-head">
-                <div>
-                  <h2>{block.name}</h2>
-                  {block.last && (
-                    <p className="last-time">
-                      上次 {block.last.label}
-                      {block.last.shorts.length > 0 ? ` · ${block.last.shorts.join("、")}` : ""}
-                    </p>
-                  )}
+        {phase === "ready" && board && (
+          <>
+            <section className="composer">
+              {error && <p className="form-error">{error}</p>}
+              <label className="field">
+                動作
+                <select value={pick} onChange={(event) => choose(event.target.value)}>
+                  <option value="">選擇動作</option>
+                  {PARTS.map((part) => {
+                    const items = board.exercises.filter((item) => item.part === part)
+                    if (items.length === 0) return null
+                    return (
+                      <optgroup key={part} label={PART_LABEL[part]}>
+                        {items.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )
+                  })}
+                  <option value="new">新增動作…</option>
+                </select>
+              </label>
+              {pick === "new" && (
+                <div className="new-move">
+                  <input
+                    value={newName}
+                    placeholder="動作名稱"
+                    aria-label="新動作名稱"
+                    onChange={(event) => setNewName(event.target.value)}
+                  />
+                  <div className="ex-meta">
+                    <select aria-label="部位" value={newPart} onChange={(event) => setNewPart(event.target.value as BodyPart)}>
+                      {PARTS.map((part) => (
+                        <option key={part} value={part}>
+                          {PART_LABEL[part]}
+                        </option>
+                      ))}
+                    </select>
+                    <select aria-label="類型" value={newKind} onChange={(event) => setNewKind(event.target.value as Intensity)}>
+                      {KINDS.map((kind) => (
+                        <option key={kind} value={kind}>
+                          {KIND_LABEL[kind]}
+                        </option>
+                      ))}
+                    </select>
+                    <button type="button" className="btn solid" disabled={busy} onClick={() => void addExercise()}>
+                      加入
+                    </button>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  className={confirmBlock === block.id ? "text-btn danger hot" : "text-btn danger"}
-                  onClick={() => {
-                    if (confirmBlock !== block.id) {
-                      setConfirmBlock(block.id)
-                      return
-                    }
-                    setConfirmBlock(null)
-                    void mutate(`/api/training/blocks/${block.id}?day=${day}`, { method: "DELETE" })
-                  }}
-                >
-                  {confirmBlock === block.id ? "確定刪除" : "刪除"}
-                </button>
-              </div>
-              {block.sets.map((set, index) => (
-                <SetEditor
-                  key={set.id}
-                  index={index}
-                  set={set}
-                  plates={view.gear.plates}
-                  bars={view.gear.bars}
-                  onError={setError}
-                  onSave={(body) => mutate(`/api/training/sets/${set.id}?day=${day}`, { method: "PATCH", body: JSON.stringify(body) })}
-                  onDelete={() => mutate(`/api/training/sets/${set.id}?day=${day}`, { method: "DELETE" })}
-                />
-              ))}
-              <button
-                type="button"
-                className="text-btn"
-                onClick={() => void mutate(`/api/training/blocks/${block.id}/sets?day=${day}`, { method: "POST" })}
-              >
-                ＋ 加一組
-              </button>
+              )}
+              {exercise && (
+                <>
+                  <p className="fine kind-line">
+                    {PART_LABEL[exercise.part]} · {KIND_LABEL[exercise.kind]}
+                  </p>
+                  <SetEditor
+                    kind={exercise.kind}
+                    rows={rows}
+                    bars={board.bars}
+                    plates={board.plates}
+                    onChange={setRows}
+                    onAdd={() => {
+                      const last = rows[rows.length - 1]
+                      setRows([...rows, last ? copyRow(last, nextKey()) : rowFrom(null, board.plates, nextKey())])
+                    }}
+                  />
+                  <button type="button" className="btn solid" disabled={busy || rows.length === 0} onClick={() => void record()}>
+                    {busy ? "寫入中…" : "記錄這個動作"}
+                  </button>
+                </>
+              )}
             </section>
-          ))}
+            <LogList board={board} onBoard={setBoard} onError={setError} />
+          </>
+        )}
       </main>
-      {adding && view && (
-        <AddMove
-          moves={view.moves}
-          onClose={() => setAdding(false)}
-          onAdd={async (name) => {
-            await mutate(`/api/training/days/${day}/blocks`, { method: "POST", body: JSON.stringify({ name }) })
-            setAdding(false)
-          }}
-        />
-      )}
       <TabBar />
     </div>
   )
 }
 
-function AddMove({
-  moves,
-  onClose,
+function rowFrom(set: DraftSet | null, plates: { kg: number }[], key: string): Row {
+  return {
+    key,
+    strength: set?.strength ?? "",
+    reps: set?.reps == null ? "" : String(set.reps),
+    unit: set?.unit === "lbs" ? "lbs" : "kg",
+    detailOn: false,
+    detail: set?.detail ? structuredClone(set.detail) : freshDetail(plates),
+  }
+}
+
+function copyRow(row: Row, key: string): Row {
+  return { ...structuredClone(row), key }
+}
+
+function rowsToSets(rows: Row[], kind: Intensity): { ok: true; sets: DraftSet[] } | { ok: false; detail: string } {
+  if (rows.length === 0) return { ok: false, detail: "至少要有一組" }
+  const sets: DraftSet[] = []
+  for (const row of rows) {
+    const text = row.reps.trim()
+    let reps: number | null = null
+    if (text) {
+      if (!/^\d+$/.test(text) || Number(text) > 999) return { ok: false, detail: "次數要是 0 到 999 的整數" }
+      reps = Number(text)
+    }
+    const detailOn = kind === "weight" && row.detailOn
+    sets.push({
+      strength: row.strength,
+      unit: kind === "weight" ? (detailOn ? "kg" : row.unit) : null,
+      reps,
+      detail: detailOn ? row.detail : null,
+    })
+  }
+  return { ok: true, sets }
+}
+
+function SetEditor({
+  kind,
+  rows,
+  bars,
+  plates,
+  onChange,
   onAdd,
 }: {
-  moves: { id: string; name: string }[]
-  onClose: () => void
-  onAdd: (name: string) => Promise<void>
+  kind: Intensity
+  rows: Row[]
+  bars: { kg: number }[]
+  plates: { kg: number }[]
+  onChange: (rows: Row[]) => void
+  onAdd: () => void
 }) {
-  const [name, setName] = useState("")
-  const [busy, setBusy] = useState(false)
-  const query = name.trim().toLowerCase()
-  const shown = (query ? moves.filter((move) => move.name.toLowerCase().includes(query)) : moves).slice(0, 8)
+  function update(index: number, next: Row) {
+    onChange(rows.map((row, rowIndex) => (rowIndex === index ? next : row)))
+  }
 
-  async function submit(value: string) {
-    if (busy) return
+  return (
+    <div className="set-editor">
+      {rows.map((row, index) => (
+        <SetRow
+          key={row.key}
+          row={row}
+          kind={kind}
+          bars={bars}
+          plates={plates}
+          canDelete={rows.length > 1}
+          onChange={(next) => update(index, next)}
+          onDelete={() => onChange(rows.filter((_, rowIndex) => rowIndex !== index))}
+        />
+      ))}
+      <button type="button" className="text-btn" onClick={onAdd}>
+        加一組
+      </button>
+    </div>
+  )
+}
+
+function SetRow({
+  row,
+  kind,
+  bars,
+  plates,
+  canDelete,
+  onChange,
+  onDelete,
+}: {
+  row: Row
+  kind: Intensity
+  bars: { kg: number }[]
+  plates: { kg: number }[]
+  canDelete: boolean
+  onChange: (row: Row) => void
+  onDelete: () => void
+}) {
+  function applyDetail(detail: LiftDetail) {
+    onChange({ ...row, detail, detailOn: true, unit: "kg", strength: formatKg(detailTotal(detail)) })
+  }
+
+  const barChoices = [{ kg: 0, label: "不用槓" }, ...bars.map((bar) => ({ kg: bar.kg, label: formatKg(bar.kg) }))]
+  if (!barChoices.some((choice) => Math.abs(choice.kg - row.detail.barKg) < 0.0005)) {
+    barChoices.push({ kg: row.detail.barKg, label: formatKg(row.detail.barKg) })
+  }
+
+  return (
+    <div className="set-block">
+      <div className="set-line">
+        <div className="strength">
+          <input
+            aria-label="強度"
+            value={row.strength}
+            placeholder={kind === "weight" ? "例如 60 或 5號" : "強度"}
+            autoComplete="off"
+            onChange={(event) => onChange({ ...row, strength: event.target.value })}
+          />
+          {kind === "weight" ? (
+            <button
+              type="button"
+              className="unit"
+              aria-label="重量單位"
+              disabled={row.detailOn}
+              onClick={() => onChange({ ...row, unit: row.unit === "kg" ? "lbs" : "kg" })}
+            >
+              {row.detailOn ? "kg" : row.unit}
+            </button>
+          ) : (
+            <button type="button" className="unit" onClick={() => onChange({ ...row, strength: "無" })}>
+              無
+            </button>
+          )}
+        </div>
+        <input
+          aria-label="次數"
+          inputMode="numeric"
+          value={row.reps}
+          placeholder="次數"
+          onChange={(event) => onChange({ ...row, reps: event.target.value })}
+        />
+        <button type="button" className="icon-act" aria-label="刪除這一組" disabled={!canDelete} onClick={onDelete}>
+          ×
+        </button>
+      </div>
+      {kind === "weight" && (
+        <>
+          <button
+            type="button"
+            className="text-btn"
+            aria-expanded={row.detailOn}
+            onClick={() => {
+              if (row.detailOn) {
+                onChange({ ...row, detailOn: false })
+                return
+              }
+              const detail = row.detail.rows.length > 0 || row.detail.barKg > 0 ? row.detail : freshDetail(plates)
+              applyDetail(detail)
+            }}
+          >
+            詳細記錄
+          </button>
+          {row.detailOn && (
+            <div className="detail-panel">
+              <p className="fine">槓片清單是公斤。打開後這一組改以 kg 計算，總重會填進左邊。</p>
+              <div className="chip-row">
+                {barChoices.map((choice) => (
+                  <button
+                    key={`${choice.label}-${choice.kg}`}
+                    type="button"
+                    aria-pressed={Math.abs(choice.kg - row.detail.barKg) < 0.0005}
+                    onClick={() => applyDetail({ ...row.detail, barKg: choice.kg })}
+                  >
+                    {choice.label}
+                  </button>
+                ))}
+              </div>
+              {row.detail.rows.map((plate, plateIndex) => {
+                const options = plates.map((item) => item.kg)
+                if (!options.some((kg) => Math.abs(kg - plate.kg) < 0.0005)) options.push(plate.kg)
+                return (
+                  <div className="plate-row" key={plateIndex}>
+                    <select
+                      aria-label={`第 ${plateIndex + 1} 列槓片`}
+                      value={String(plate.kg)}
+                      onChange={(event) => {
+                        const kg = Number(event.target.value)
+                        applyDetail({
+                          ...row.detail,
+                          rows: row.detail.rows.map((item, index) => (index === plateIndex ? { ...item, kg } : item)),
+                        })
+                      }}
+                    >
+                      {options.map((kg) => (
+                        <option key={kg} value={kg}>
+                          {formatKg(kg)}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="stepper">
+                      <button
+                        type="button"
+                        aria-label="少一片"
+                        disabled={plate.count <= 1}
+                        onClick={() =>
+                          applyDetail({
+                            ...row.detail,
+                            rows: row.detail.rows.map((item, index) =>
+                              index === plateIndex ? { ...item, count: item.count - 1 } : item,
+                            ),
+                          })
+                        }
+                      >
+                        −
+                      </button>
+                      <span>{plate.count}</span>
+                      <button
+                        type="button"
+                        aria-label="多一片"
+                        disabled={plate.count >= 30}
+                        onClick={() =>
+                          applyDetail({
+                            ...row.detail,
+                            rows: row.detail.rows.map((item, index) =>
+                              index === plateIndex ? { ...item, count: item.count + 1 } : item,
+                            ),
+                          })
+                        }
+                      >
+                        ＋
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      className="text-btn danger"
+                      onClick={() => applyDetail({ ...row.detail, rows: row.detail.rows.filter((_, index) => index !== plateIndex) })}
+                    >
+                      移除
+                    </button>
+                  </div>
+                )
+              })}
+              <button
+                type="button"
+                className="text-btn"
+                onClick={() => {
+                  const kg = plates[0]?.kg ?? row.detail.rows[0]?.kg
+                  if (kg == null) return
+                  applyDetail({ ...row.detail, rows: [...row.detail.rows, { kg, count: 1 }] })
+                }}
+              >
+                ＋ 加一列
+              </button>
+              <p className="formula">{detailFormula(row.detail)}</p>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+function LogList({
+  board,
+  onBoard,
+  onError,
+}: {
+  board: Board
+  onBoard: (board: Board) => void
+  onError: (message: string | null) => void
+}) {
+  const [editing, setEditing] = useState<string | null>(null)
+  const [rows, setRows] = useState<Row[]>([])
+  const [busy, setBusy] = useState(false)
+  const [confirm, setConfirm] = useState<string | null>(null)
+  const keys = useRef(0)
+
+  function nextKey() {
+    keys.current += 1
+    return `edit-${keys.current}`
+  }
+
+  if (!board.log) return <p className="fine">還沒有訓練紀錄。</p>
+
+  const title = board.log.mode === "today" ? "今天的紀錄" : `${board.log.label}的紀錄`
+
+  async function save(entry: EntryView) {
+    const sets = rowsToSets(rows, entry.kind)
+    if (!sets.ok) {
+      onError(sets.detail)
+      return
+    }
     setBusy(true)
     try {
-      await onAdd(value)
+      onBoard(await api<Board>(`/api/training/entries/${entry.id}`, { method: "PATCH", body: JSON.stringify({ sets: sets.sets }) }))
+      setEditing(null)
+      onError(null)
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return
+      onError(err instanceof ApiError ? err.detail : "沒有寫入")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function remove(id: string) {
+    setBusy(true)
+    try {
+      onBoard(await api<Board>(`/api/training/entries/${id}`, { method: "DELETE" }))
+      setEditing(null)
+      setConfirm(null)
+      onError(null)
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return
+      onError(err instanceof ApiError ? err.detail : "沒有刪掉")
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <div className="backdrop" onMouseDown={onClose}>
-      <form
-        className="sheet"
-        onMouseDown={(event) => event.stopPropagation()}
-        onSubmit={(event) => {
-          event.preventDefault()
-          void submit(name)
-        }}
-      >
-        <div className="grab" />
-        <h2>加入動作</h2>
-        <label className="field">
-          動作名稱
-          <input
-            autoFocus
-            value={name}
-            placeholder="例如 深蹲、引體向上"
-            onChange={(event) => setName(event.target.value)}
-          />
-        </label>
-        {shown.length > 0 && (
-          <div className="suggest-list">
-            {shown.map((move) => (
-              <button key={move.id} type="button" onClick={() => void submit(move.name)}>
-                {move.name}
-              </button>
-            ))}
+    <section className="log-list">
+      <h2 className="section-label">{title}</h2>
+      {board.log.entries.map((entry) => (
+        <article className="lift-card" key={entry.id}>
+          <div className="lift-head">
+            <h3>{entry.name}</h3>
+            <span className="last-time">
+              {PART_LABEL[entry.part]} · {KIND_LABEL[entry.kind]}
+            </span>
           </div>
-        )}
-        <div className="sheet-actions">
-          <button type="button" className="btn ghost" onClick={onClose}>
-            取消
-          </button>
-          <button type="submit" className="btn solid" disabled={busy}>
-            加入
-          </button>
-        </div>
-      </form>
-    </div>
-  )
-}
-
-type SetBody = { weightText: string; reps: number | null; note: string | null; detail: LiftDetail | null }
-
-function SetEditor({
-  index,
-  set,
-  bars,
-  plates,
-  onSave,
-  onDelete,
-  onError,
-}: {
-  index: number
-  set: DayView["blocks"][number]["sets"][number]
-  bars: { id: string; kg: number }[]
-  plates: { id: string; kg: number }[]
-  onSave: (body: SetBody) => Promise<void>
-  onDelete: () => Promise<void>
-  onError: (message: string | null) => void
-}) {
-  const [weight, setWeight] = useState(set.weightText)
-  const [reps, setReps] = useState(set.reps == null ? "" : String(set.reps))
-  const [note, setNote] = useState(set.note ?? "")
-  const [detailOn, setDetailOn] = useState(set.detail != null)
-  const [detail, setDetail] = useState<LiftDetail>(set.detail ?? freshDetail(plates))
-  const [confirm, setConfirm] = useState(false)
-  const tail = useRef(Promise.resolve())
-
-  function repsValue(raw: string): number | null | undefined {
-    const text = raw.trim()
-    if (!text) return null
-    if (!/^\d+$/.test(text) || Number(text) > 999) return undefined
-    return Number(text)
-  }
-
-  function save(next: { weight?: string; reps?: string; note?: string; detail: LiftDetail | null }) {
-    const parsed = repsValue(next.reps ?? reps)
-    if (parsed === undefined) {
-      onError("次數要是 0 到 999 的整數")
-      return
-    }
-    onError(null)
-    const body: SetBody = {
-      weightText: (next.weight ?? weight).trim(),
-      reps: parsed,
-      note: (next.note ?? note).trim() || null,
-      detail: next.detail,
-    }
-    tail.current = tail.current.then(() => onSave(body)).catch(() => undefined)
-  }
-
-  function applyDetail(next: LiftDetail) {
-    const filled = formatKg(detailTotal(next))
-    setDetail(next)
-    setDetailOn(true)
-    setWeight(filled)
-    save({ weight: filled, detail: next })
-  }
-
-  const barChoices = [{ kg: 0, label: "不用槓" }, ...bars.map((bar) => ({ kg: bar.kg, label: formatKg(bar.kg) }))]
-  if (!barChoices.some((choice) => Math.abs(choice.kg - detail.barKg) < 0.0005)) {
-    barChoices.push({ kg: detail.barKg, label: formatKg(detail.barKg) })
-  }
-
-  return (
-    <div className="set-block">
-      <p className="set-index">第 {index + 1} 組</p>
-      <label className="field">
-        重量
-        <input
-          value={weight}
-          placeholder="例如 60 或 5號"
-          autoComplete="off"
-          onChange={(event) => setWeight(event.target.value)}
-          onBlur={() => save({ weight, detail: detailOn ? detail : null })}
-        />
-      </label>
-      <div className="set-grid">
-        <label className="field">
-          次數
-          <input
-            inputMode="numeric"
-            value={reps}
-            placeholder="選填"
-            onChange={(event) => setReps(event.target.value)}
-            onBlur={() => save({ reps, detail: detailOn ? detail : null })}
-          />
-        </label>
-        <label className="field">
-          備註
-          <input
-            value={note}
-            placeholder="例如 槓位"
-            onChange={(event) => setNote(event.target.value)}
-            onBlur={() => save({ note, detail: detailOn ? detail : null })}
-          />
-        </label>
-      </div>
-      <div className="set-tools">
-        <button
-          type="button"
-          className="text-btn"
-          aria-expanded={detailOn}
-          onClick={() => {
-            if (detailOn) {
-              setDetailOn(false)
-              save({ detail: null })
-              return
-            }
-            applyDetail(detail.rows.length > 0 || detail.barKg > 0 ? detail : freshDetail(plates))
-          }}
-        >
-          詳細記錄
-        </button>
-        <button
-          type="button"
-          className={confirm ? "text-btn danger hot" : "text-btn danger"}
-          onClick={() => {
-            if (!confirm) {
-              setConfirm(true)
-              return
-            }
-            void onDelete()
-          }}
-        >
-          {confirm ? "確定刪除" : "刪除"}
-        </button>
-      </div>
-      {detailOn && (
-        <div className="detail-panel">
-          <p className="gear-title">空槓</p>
-          <div className="chip-row">
-            {barChoices.map((choice) => (
-              <button
-                key={`${choice.label}-${choice.kg}`}
-                type="button"
-                aria-pressed={Math.abs(choice.kg - detail.barKg) < 0.0005}
-                onClick={() => applyDetail({ ...detail, barKg: choice.kg })}
-              >
-                {choice.label}
-              </button>
-            ))}
-          </div>
-          <p className="gear-title">單邊槓片</p>
-          {plates.length === 0 && detail.rows.length === 0 && <p className="fine">請先在設定加入槓片。</p>}
-          {detail.rows.map((row, rowIndex) => {
-            const options = plates.map((plate) => plate.kg)
-            if (!options.some((kg) => Math.abs(kg - row.kg) < 0.0005)) options.push(row.kg)
-            return (
-              <div className="plate-row" key={`${row.kg}-${rowIndex}`}>
-                <select
-                  aria-label={`第 ${rowIndex + 1} 列槓片`}
-                  value={String(row.kg)}
-                  onChange={(event) => {
-                    const kg = Number(event.target.value)
-                    applyDetail({
-                      ...detail,
-                      rows: detail.rows.map((item, index) => (index === rowIndex ? { ...item, kg } : item)),
-                    })
-                  }}
-                >
-                  {options.map((kg) => (
-                    <option key={kg} value={kg}>
-                      {formatKg(kg)}
-                    </option>
-                  ))}
-                </select>
-                <div className="stepper">
-                  <button
-                    type="button"
-                    aria-label="少一片"
-                    disabled={row.count <= 1}
-                    onClick={() =>
-                      applyDetail({
-                        ...detail,
-                        rows: detail.rows.map((item, index) =>
-                          index === rowIndex ? { ...item, count: item.count - 1 } : item,
-                        ),
-                      })
-                    }
-                  >
-                    −
-                  </button>
-                  <span>{row.count}</span>
-                  <button
-                    type="button"
-                    aria-label="多一片"
-                    disabled={row.count >= 30}
-                    onClick={() =>
-                      applyDetail({
-                        ...detail,
-                        rows: detail.rows.map((item, index) =>
-                          index === rowIndex ? { ...item, count: item.count + 1 } : item,
-                        ),
-                      })
-                    }
-                  >
-                    ＋
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  className="text-btn danger"
-                  onClick={() => applyDetail({ ...detail, rows: detail.rows.filter((_, index) => index !== rowIndex) })}
-                >
-                  移除
+          {editing === entry.id ? (
+            <>
+              <SetEditor
+                kind={entry.kind}
+                rows={rows}
+                bars={board.bars}
+                plates={board.plates}
+                onChange={setRows}
+                onAdd={() => {
+                  const last = rows[rows.length - 1]
+                  setRows([...rows, last ? copyRow(last, nextKey()) : rowFrom(null, board.plates, nextKey())])
+                }}
+              />
+              <div className="set-tools">
+                <button type="button" className="text-btn" onClick={() => setEditing(null)}>
+                  取消
+                </button>
+                <button type="button" className="btn solid slim" disabled={busy} onClick={() => void save(entry)}>
+                  儲存
                 </button>
               </div>
-            )
-          })}
-          <button
-            type="button"
-            className="text-btn"
-            onClick={() => {
-              const kg = plates[0]?.kg ?? detail.rows[0]?.kg
-              if (kg == null) return
-              applyDetail({ ...detail, rows: [...detail.rows, { kg, count: 1 }] })
-            }}
-          >
-            ＋ 加一列
-          </button>
-          <p className="formula">{detailFormula(detail)}</p>
-        </div>
-      )}
-    </div>
+            </>
+          ) : (
+            <>
+              <ul className="set-lines">
+                {entry.sets.map((set) => (
+                  <li key={set.id}>{set.line}</li>
+                ))}
+              </ul>
+              <div className="set-tools">
+                <button
+                  type="button"
+                  className="text-btn"
+                  onClick={() => {
+                    setEditing(entry.id)
+                    setConfirm(null)
+                    setRows(entry.sets.map((set) => rowFrom(set, board.plates, nextKey())))
+                  }}
+                >
+                  修改
+                </button>
+                <button
+                  type="button"
+                  className={confirm === entry.id ? "text-btn danger hot" : "text-btn danger"}
+                  disabled={busy}
+                  onClick={() => {
+                    if (confirm !== entry.id) {
+                      setConfirm(entry.id)
+                      return
+                    }
+                    void remove(entry.id)
+                  }}
+                >
+                  {confirm === entry.id ? "確定刪除" : "刪除"}
+                </button>
+              </div>
+            </>
+          )}
+        </article>
+      ))}
+    </section>
   )
 }

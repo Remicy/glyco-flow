@@ -1,45 +1,59 @@
 import { randomUUID } from "crypto"
 import {
-  addBlock,
+  addExercise,
   addGear,
-  addSet,
-  buildDayView,
+  buildBoard,
+  buildExerciseHistory,
   buildHistory,
-  buildMoveHistory,
-  checkDay,
-  deleteBlock,
+  catalogOf,
+  deleteEntry,
+  deleteExercise,
   deleteGear,
-  deleteSet,
   gearList,
+  isKind,
+  isPart,
   parseDetail,
+  readSetInputs,
+  recordEntry,
+  replaceEntry,
+  updateExercise,
   updateGear,
-  updateSet,
-  type DayView,
+  type Board,
+  type BodyPart,
+  type Catalog,
+  type Exercise,
+  type ExerciseHistory,
   type GearItem,
-  type HistoryDay,
-  type LiftBlock,
+  type HistoryView,
+  type Intensity,
   type LiftDay,
+  type LiftEntry,
   type LiftFile,
-  type LiftMove,
   type LiftResult,
   type LiftSet,
-  type MoveHistory,
   type SetInput,
+  type WeightUnit,
 } from "./lift"
 import { dbTransaction, mutateStore, type StoreQuery } from "./store"
 
 type GearRow = { id: string; kg: number; position: number }
-type MoveRow = { id: string; name: string; created_at: unknown }
+type ExerciseRow = {
+  id: string
+  name: string
+  part: string
+  kind: string
+  position: number
+  created_at: unknown
+}
 type DayRow = { id: string; day: string; created_at: unknown }
-type BlockRow = { id: string; day_id: string; move_id: string; position: number }
+type EntryRow = { id: string; day_id: string; exercise_id: string; position: number }
 type SetRow = {
   id: string
-  block_id: string
+  entry_id: string
   position: number
-  weight_text: string | null
-  weight_kg: number | null
+  strength: string | null
+  unit: string | null
   reps: number | null
-  note: string | null
   detail: unknown
 }
 
@@ -58,22 +72,23 @@ function numOrNull(value: unknown): number | null {
 async function loadDb(query: StoreQuery): Promise<LiftFile> {
   const bars = await query<GearRow>(`SELECT id, kg, position FROM glyco_lift_bars ORDER BY position, id`)
   const plates = await query<GearRow>(`SELECT id, kg, position FROM glyco_lift_plates ORDER BY position, id`)
-  const moves = await query<MoveRow>(`SELECT id, name, created_at FROM glyco_lift_moves ORDER BY created_at, id`)
+  const exercises = await query<ExerciseRow>(
+    `SELECT id, name, part, kind, position, created_at FROM glyco_lift_exercises ORDER BY position, id`,
+  )
   const days = await query<DayRow>(`SELECT id, day, created_at FROM glyco_lift_days ORDER BY day, id`)
-  const blocks = await query<BlockRow>(
-    `SELECT id, day_id, move_id, position FROM glyco_lift_blocks ORDER BY position, id`,
+  const entries = await query<EntryRow>(
+    `SELECT id, day_id, exercise_id, position FROM glyco_lift_entries ORDER BY position, id`,
   )
   const sets = await query<SetRow>(
-    `SELECT id, block_id, position, weight_text, weight_kg, reps, note, detail
-     FROM glyco_lift_sets ORDER BY position, id`,
+    `SELECT id, entry_id, position, strength, unit, reps, detail FROM glyco_lift_sets ORDER BY position, id`,
   )
   return {
-    gearSeeded: true,
+    seeded: true,
     bars: bars.map(gearFrom),
     plates: plates.map(gearFrom),
-    moves: moves.map(moveFrom),
+    exercises: exercises.map(exerciseFrom),
     days: days.map(dayFrom),
-    blocks: blocks.map(blockFrom),
+    entries: entries.map(entryFrom),
     sets: sets.map(setFrom),
   }
 }
@@ -82,33 +97,44 @@ function gearFrom(row: GearRow): GearItem {
   return { id: String(row.id), kg: Number(row.kg), position: Number(row.position) }
 }
 
-function moveFrom(row: MoveRow): LiftMove {
-  return { id: String(row.id), name: String(row.name), createdAt: iso(row.created_at) }
+function exerciseFrom(row: ExerciseRow): Exercise {
+  return {
+    id: String(row.id),
+    name: String(row.name),
+    part: isPart(row.part) ? row.part : "full",
+    kind: isKind(row.kind) ? row.kind : "other",
+    position: Number(row.position),
+    createdAt: iso(row.created_at),
+  }
 }
 
 function dayFrom(row: DayRow): LiftDay {
   return { id: String(row.id), day: String(row.day), createdAt: iso(row.created_at) }
 }
 
-function blockFrom(row: BlockRow): LiftBlock {
+function entryFrom(row: EntryRow): LiftEntry {
   return {
     id: String(row.id),
     dayId: String(row.day_id),
-    moveId: String(row.move_id),
+    exerciseId: String(row.exercise_id),
     position: Number(row.position),
   }
+}
+
+function unitOf(value: string | null): WeightUnit | null {
+  if (value === "lbs" || value === "kg") return value
+  return null
 }
 
 function setFrom(row: SetRow): LiftSet {
   const reps = numOrNull(row.reps)
   return {
     id: String(row.id),
-    blockId: String(row.block_id),
+    entryId: String(row.entry_id),
     position: Number(row.position),
-    weightText: row.weight_text == null ? "" : String(row.weight_text),
-    weightKg: numOrNull(row.weight_kg),
+    strength: row.strength == null ? "" : String(row.strength),
+    unit: unitOf(row.unit),
     reps: reps == null ? null : Math.round(reps),
-    note: row.note == null || row.note === "" ? null : String(row.note),
     detail: parseDetail(row.detail),
   }
 }
@@ -139,40 +165,68 @@ function syncGear(table: string, before: GearItem[], after: GearItem[]): Stmt[] 
   return stmts
 }
 
+function missing(table: string, beforeIds: string[], afterIds: Set<string>): Stmt[] {
+  return beforeIds
+    .filter((id) => !afterIds.has(id))
+    .map((id) => ({ text: `DELETE FROM ${table} WHERE id = $1`, params: [id] }))
+}
+
 function sameDetail(a: LiftSet["detail"], b: LiftSet["detail"]): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
 function statements(before: LiftFile, after: LiftFile): Stmt[] {
   const stmts: Stmt[] = []
-  const pushMissing = (table: string, beforeIds: string[], afterIds: Set<string>) => {
-    for (const id of beforeIds) {
-      if (!afterIds.has(id)) stmts.push({ text: `DELETE FROM ${table} WHERE id = $1`, params: [id] })
-    }
-  }
-  pushMissing(
-    "glyco_lift_sets",
-    before.sets.map((set) => set.id),
-    new Set(after.sets.map((set) => set.id)),
+  stmts.push(
+    ...missing(
+      "glyco_lift_sets",
+      before.sets.map((set) => set.id),
+      new Set(after.sets.map((set) => set.id)),
+    ),
   )
-  pushMissing(
-    "glyco_lift_blocks",
-    before.blocks.map((block) => block.id),
-    new Set(after.blocks.map((block) => block.id)),
+  stmts.push(
+    ...missing(
+      "glyco_lift_entries",
+      before.entries.map((entry) => entry.id),
+      new Set(after.entries.map((entry) => entry.id)),
+    ),
+  )
+  stmts.push(
+    ...missing(
+      "glyco_lift_days",
+      before.days.map((day) => day.id),
+      new Set(after.days.map((day) => day.id)),
+    ),
+  )
+  stmts.push(
+    ...missing(
+      "glyco_lift_exercises",
+      before.exercises.map((exercise) => exercise.id),
+      new Set(after.exercises.map((exercise) => exercise.id)),
+    ),
   )
   stmts.push(...syncGear("glyco_lift_bars", before.bars, after.bars))
   stmts.push(...syncGear("glyco_lift_plates", before.plates, after.plates))
 
-  const movesBefore = new Map(before.moves.map((move) => [move.id, move]))
-  for (const move of after.moves) {
-    const prev = movesBefore.get(move.id)
+  const exercisesBefore = new Map(before.exercises.map((exercise) => [exercise.id, exercise]))
+  for (const exercise of after.exercises) {
+    const prev = exercisesBefore.get(exercise.id)
     if (!prev) {
       stmts.push({
-        text: `INSERT INTO glyco_lift_moves (id, name, created_at) VALUES ($1, $2, $3::timestamptz)`,
-        params: [move.id, move.name, move.createdAt],
+        text: `INSERT INTO glyco_lift_exercises (id, name, part, kind, position, created_at)
+          VALUES ($1, $2, $3, $4, $5, $6::timestamptz)`,
+        params: [exercise.id, exercise.name, exercise.part, exercise.kind, exercise.position, exercise.createdAt],
       })
-    } else if (prev.name !== move.name) {
-      stmts.push({ text: `UPDATE glyco_lift_moves SET name = $2 WHERE id = $1`, params: [move.id, move.name] })
+    } else if (
+      prev.name !== exercise.name ||
+      prev.part !== exercise.part ||
+      prev.kind !== exercise.kind ||
+      prev.position !== exercise.position
+    ) {
+      stmts.push({
+        text: `UPDATE glyco_lift_exercises SET name = $2, part = $3, kind = $4, position = $5 WHERE id = $1`,
+        params: [exercise.id, exercise.name, exercise.part, exercise.kind, exercise.position],
+      })
     }
   }
   const daysBefore = new Map(before.days.map((day) => [day.id, day]))
@@ -184,18 +238,18 @@ function statements(before: LiftFile, after: LiftFile): Stmt[] {
       })
     }
   }
-  const blocksBefore = new Map(before.blocks.map((block) => [block.id, block]))
-  for (const block of after.blocks) {
-    const prev = blocksBefore.get(block.id)
+  const entriesBefore = new Map(before.entries.map((entry) => [entry.id, entry]))
+  for (const entry of after.entries) {
+    const prev = entriesBefore.get(entry.id)
     if (!prev) {
       stmts.push({
-        text: `INSERT INTO glyco_lift_blocks (id, day_id, move_id, position) VALUES ($1, $2, $3, $4)`,
-        params: [block.id, block.dayId, block.moveId, block.position],
+        text: `INSERT INTO glyco_lift_entries (id, day_id, exercise_id, position) VALUES ($1, $2, $3, $4)`,
+        params: [entry.id, entry.dayId, entry.exerciseId, entry.position],
       })
-    } else if (prev.position !== block.position) {
+    } else if (prev.position !== entry.position) {
       stmts.push({
-        text: `UPDATE glyco_lift_blocks SET position = $2 WHERE id = $1`,
-        params: [block.id, block.position],
+        text: `UPDATE glyco_lift_entries SET position = $2 WHERE id = $1`,
+        params: [entry.id, entry.position],
       })
     }
   }
@@ -204,32 +258,29 @@ function statements(before: LiftFile, after: LiftFile): Stmt[] {
     const prev = setsBefore.get(set.id)
     const params = [
       set.id,
-      set.blockId,
+      set.entryId,
       set.position,
-      set.weightText,
-      set.weightKg,
+      set.strength,
+      set.unit,
       set.reps,
-      set.note,
       set.detail ? JSON.stringify(set.detail) : null,
     ]
     if (!prev) {
       stmts.push({
-        text: `INSERT INTO glyco_lift_sets (
-          id, block_id, position, weight_text, weight_kg, reps, note, detail
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)`,
+        text: `INSERT INTO glyco_lift_sets (id, entry_id, position, strength, unit, reps, detail)
+          VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
         params,
       })
     } else if (
       prev.position !== set.position ||
-      prev.weightText !== set.weightText ||
-      prev.weightKg !== set.weightKg ||
+      prev.strength !== set.strength ||
+      prev.unit !== set.unit ||
       prev.reps !== set.reps ||
-      prev.note !== set.note ||
       !sameDetail(prev.detail, set.detail)
     ) {
       stmts.push({
-        text: `UPDATE glyco_lift_sets SET
-          block_id = $2, position = $3, weight_text = $4, weight_kg = $5, reps = $6, note = $7, detail = $8::jsonb
+        text: `UPDATE glyco_lift_sets
+          SET entry_id = $2, position = $3, strength = $4, unit = $5, reps = $6, detail = $7::jsonb
           WHERE id = $1`,
         params,
       })
@@ -246,7 +297,10 @@ async function loadFrom(ctx: { db: boolean; data: { lifts?: LiftFile } | null; q
   return loadDb(ctx.query)
 }
 
-async function edit(change: (data: LiftFile) => LiftResult<LiftFile>): Promise<LiftResult<LiftFile>> {
+async function edit<T>(
+  change: (data: LiftFile) => LiftResult<LiftFile>,
+  present: (data: LiftFile) => T,
+): Promise<LiftResult<T>> {
   return mutateStore(async (ctx) => {
     const before = await loadFrom(ctx)
     const result = change(before)
@@ -256,7 +310,7 @@ async function edit(change: (data: LiftFile) => LiftResult<LiftFile>): Promise<L
       ctx.data.lifts = result.data
       await ctx.writeFile()
     }
-    return result
+    return { ok: true, data: present(result.data) }
   })
 }
 
@@ -277,92 +331,87 @@ export async function changeGear(
   kg: number,
   id?: string,
 ): Promise<LiftResult<{ bars: { id: string; kg: number }[]; plates: { id: string; kg: number }[] }>> {
-  const result = await edit((data) => {
-    if (action === "add") return addGear(data, kind, kg, newId)
-    if (!id) return { ok: false, detail: "找不到這個重量" }
-    if (action === "update") return updateGear(data, kind, id, kg)
-    return deleteGear(data, kind, id)
-  })
-  if (!result.ok) return result
-  return { ok: true, data: { bars: gearList(result.data.bars), plates: gearList(result.data.plates) } }
+  return edit(
+    (data) => {
+      if (action === "add") return addGear(data, kind, kg, newId)
+      if (!id) return { ok: false, detail: "找不到這個重量" }
+      if (action === "update") return updateGear(data, kind, id, kg)
+      return deleteGear(data, kind, id)
+    },
+    (data) => ({ bars: gearList(data.bars), plates: gearList(data.plates) }),
+  )
 }
 
-export async function getTrainingDay(day: string): Promise<LiftResult<DayView>> {
-  const problem = checkDay(day)
-  if (problem) return { ok: false, detail: problem }
-  return mutateStore(async (ctx) => {
-    const data = await loadFrom(ctx)
-    return { ok: true, data: buildDayView(data, day) }
-  })
+export async function getCatalog(): Promise<Catalog> {
+  return mutateStore(async (ctx) => catalogOf(await loadFrom(ctx)))
 }
 
-export async function getTrainingHistory(): Promise<{ days: HistoryDay[]; moves: { id: string; name: string }[] }> {
-  return mutateStore(async (ctx) => {
-    const data = await loadFrom(ctx)
-    return {
-      days: buildHistory(data),
-      moves: [...data.moves]
-        .sort((a, b) => a.name.localeCompare(b.name, "zh-Hant"))
-        .map((move) => ({ id: move.id, name: move.name })),
-    }
-  })
+export async function getBoard(): Promise<Board> {
+  return mutateStore(async (ctx) => buildBoard(await loadFrom(ctx)))
 }
 
-export async function getMoveHistory(moveId: string): Promise<MoveHistory | null> {
-  return mutateStore(async (ctx) => {
-    const data = await loadFrom(ctx)
-    return buildMoveHistory(data, moveId)
-  })
+export async function getHistory(): Promise<HistoryView> {
+  return mutateStore(async (ctx) => buildHistory(await loadFrom(ctx)))
 }
 
-export async function createTrainingBlock(day: string, name: string): Promise<LiftResult<DayView>> {
-  const result = await edit((data) => addBlock(data, day, name, new Date(), newId))
-  if (!result.ok) return result
-  return { ok: true, data: buildDayView(result.data, day) }
+export async function getExerciseHistory(id: string): Promise<ExerciseHistory | null> {
+  return mutateStore(async (ctx) => buildExerciseHistory(await loadFrom(ctx), id))
 }
 
-export async function removeTrainingBlock(blockId: string, day: string): Promise<LiftResult<DayView>> {
-  const result = await edit((data) => deleteBlock(data, blockId))
-  if (!result.ok) return result
-  return { ok: true, data: buildDayView(result.data, day) }
+export async function createExercise(
+  name: string,
+  part: BodyPart,
+  kind: Intensity,
+): Promise<LiftResult<{ catalog: Catalog; id: string }>> {
+  let createdId = ""
+  return edit(
+    (data) => {
+      const before = new Set(data.exercises.map((exercise) => exercise.id))
+      const result = addExercise(data, name, part, kind, new Date(), newId)
+      if (result.ok) createdId = result.data.exercises.find((exercise) => !before.has(exercise.id))?.id ?? ""
+      return result
+    },
+    (data) => ({ catalog: catalogOf(data), id: createdId }),
+  )
 }
 
-export async function createTrainingSet(blockId: string, day: string): Promise<LiftResult<DayView>> {
-  const result = await edit((data) => addSet(data, blockId, newId))
-  if (!result.ok) return result
-  return { ok: true, data: buildDayView(result.data, day) }
+export async function saveExercise(
+  id: string,
+  name: string,
+  part: BodyPart,
+  kind: Intensity,
+): Promise<LiftResult<Catalog>> {
+  return edit((data) => updateExercise(data, id, name, part, kind), catalogOf)
 }
 
-export async function saveTrainingSet(setId: string, day: string, input: SetInput): Promise<LiftResult<DayView>> {
-  const result = await edit((data) => updateSet(data, setId, input))
-  if (!result.ok) return result
-  return { ok: true, data: buildDayView(result.data, day) }
+export async function removeExercise(id: string): Promise<LiftResult<Catalog>> {
+  return edit((data) => deleteExercise(data, id), catalogOf)
 }
 
-export async function removeTrainingSet(setId: string, day: string): Promise<LiftResult<DayView>> {
-  const result = await edit((data) => deleteSet(data, setId))
-  if (!result.ok) return result
-  return { ok: true, data: buildDayView(result.data, day) }
+export async function createEntry(exerciseId: string, sets: unknown): Promise<LiftResult<Board>> {
+  return edit((data) => {
+    const exercise = data.exercises.find((item) => item.id === exerciseId)
+    if (!exercise) return { ok: false, detail: "找不到這個動作" }
+    const parsed = readSetInputs(sets, exercise.kind)
+    if (!parsed.ok) return parsed
+    return recordEntry(data, exerciseId, parsed.data, new Date(), newId)
+  }, buildBoard)
 }
 
-export function readSetInput(body: unknown): LiftResult<SetInput> {
-  if (!body || typeof body !== "object" || Array.isArray(body)) return { ok: false, detail: "請給 JSON 物件" }
-  const o = body as Record<string, unknown>
-  if (typeof o.weightText !== "string") return { ok: false, detail: "重量要是文字" }
-  let reps: number | null = null
-  if (o.reps != null) {
-    if (typeof o.reps !== "number" || !Number.isInteger(o.reps)) return { ok: false, detail: "次數要是整數" }
-    reps = o.reps
-  }
-  let note: string | null = null
-  if (o.note != null) {
-    if (typeof o.note !== "string") return { ok: false, detail: "備註要是文字" }
-    note = o.note.trim() || null
-  }
-  let detail = null
-  if (o.detail != null) {
-    detail = parseDetail(o.detail)
-    if (!detail) return { ok: false, detail: "詳細記錄的格式不對" }
-  }
-  return { ok: true, data: { weightText: o.weightText, reps, note, detail } }
+export async function saveEntry(entryId: string, sets: unknown): Promise<LiftResult<Board>> {
+  return edit((data) => {
+    const entry = data.entries.find((item) => item.id === entryId)
+    if (!entry) return { ok: false, detail: "找不到這筆紀錄" }
+    const exercise = data.exercises.find((item) => item.id === entry.exerciseId)
+    if (!exercise) return { ok: false, detail: "找不到這個動作" }
+    const parsed = readSetInputs(sets, exercise.kind)
+    if (!parsed.ok) return parsed
+    return replaceEntry(data, entryId, parsed.data, newId)
+  }, buildBoard)
 }
+
+export async function removeEntry(entryId: string): Promise<LiftResult<Board>> {
+  return edit((data) => deleteEntry(data, entryId), buildBoard)
+}
+
+export type { SetInput }
