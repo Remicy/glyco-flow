@@ -42,7 +42,7 @@ npm start
 ## 頁面
 
 - `/` 兩個水位球（肝糖、肌糖）、一句建議、記錄飲食、記錄運動、可編輯可刪除的紀錄。
-- `/train` 今天的力量訓練。從動作清單選一個（或就地新增），每一組是強度、次數。重量類可切 kg／lbs，也可開詳細記錄把空槓和單邊槓片的總重填進強度。按下記錄才寫入今天。
+- `/train` 力量訓練。日期預設台北今天，可以改成過去的日子。從動作清單選一個（或就地新增），每一組是強度、次數。重量類可切 kg／lbs，也可開詳細記錄把空槓和單邊槓片的總重填進強度。按下記錄才寫入選到的那天。
 - `/history` 近 7 天和 28 天的訓練天數、容量和部位組數。訓練日可以展開；動作清單點開後，重量類有每次容量曲線。
 - `/login` 單一組共用密碼。
 - `/settings` 體重、骨骼肌量、上下半身肌糖比例（預設 40% / 60%）、是否在紀錄顯示基礎消耗（預設開）、動作清單、空槓與槓片、改密碼，以及收合的「進階」係數。
@@ -159,6 +159,102 @@ curl -s -X PATCH "$BASE/api/meals/MEAL_ID" \
 | 500 | `server_error` | 資料庫或伺服器錯誤 |
 
 運動紀錄沒有 Bearer API，只有登入後的網站會打 `/api/exercises`。
+
+## 訓練 API
+
+給助手用，授權和餐點 API 相同：環境變數 `MEAL_API_KEY`，標頭 `Authorization: Bearer <MEAL_API_KEY>`。沒有另設一把鑰匙。請求若帶了 `Authorization`，就只認這把 Bearer；沒帶時，已登入的網站 cookie 也可以。
+
+日期是 `YYYY-MM-DD`，不能寫未來。重量類沒寫 `unit` 時當作 `kg`。`5號` 這種不是純數字的強度會存下來，但不計入 `volumeKg`。
+
+### 新增一筆或一批
+
+`POST /api/training/log`
+
+一筆是物件，補舊資料可以傳陣列。動作名稱要和清單完全一致。清單裡沒有、而且 `part` 和 `type` 都有給，才會新建動作；否則 `400`，`detail` 會列出現有動作名稱。
+
+```bash
+curl -s -X POST "$BASE/api/training/log" \
+  -H "Authorization: Bearer $MEAL_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"date":"2026-12-06","exercise":"深蹲","sets":[{"strength":"60","unit":"kg","reps":5},{"strength":"5號","unit":"kg","reps":8}]}'
+```
+
+`201`：
+
+```json
+{ "ids": ["8f1c2c4e-1b2a-4e3d-9a10-6b7c8d9e0f11"] }
+```
+
+一批時 `ids` 的順序和請求相同。其中一筆不對，整批都不寫。
+
+| 欄位 | 型別 | 說明 |
+| --- | --- | --- |
+| `date` | string | `YYYY-MM-DD` |
+| `exercise` | string | 動作名稱 |
+| `sets` | array | 至少一組，最多 30 組 |
+| `sets[].strength` | string | 任意文字，最多 80 字 |
+| `sets[].unit` | `"kg"`、`"lbs"` 或 `null` | 重量類可省略，省略當作 `kg`。其他類要是 `null` |
+| `sets[].reps` | number 或 `null` | 0 到 999 的整數，可省略 |
+| `part` | `"上半身"`、`"下半身"`、`"全身"`，可省略 | 只有動作不存在時，要和 `type` 一起給 |
+| `type` | `"重量"`、`"其他"`，可省略 | 同上 |
+
+### 讀一段日期
+
+`from`、`to` 都必填，含首尾。只回有紀錄的日子，舊的在前。
+
+```bash
+curl -s "$BASE/api/training/log?from=2026-12-01&to=2026-12-07" \
+  -H "Authorization: Bearer $MEAL_API_KEY"
+```
+
+`200`：
+
+```json
+{
+  "days": [
+    {
+      "date": "2026-12-06",
+      "entries": [
+        {
+          "id": "8f1c2c4e-1b2a-4e3d-9a10-6b7c8d9e0f11",
+          "exercise": "深蹲",
+          "part": "下半身",
+          "type": "重量",
+          "sets": [
+            { "strength": "60", "unit": "kg", "reps": 5 },
+            { "strength": "5號", "unit": "kg", "reps": 8 }
+          ],
+          "volumeKg": 300
+        }
+      ]
+    }
+  ]
+}
+```
+
+`volumeKg` 是這一筆裡重量類組數的公斤 × 次數。`lbs` 先乘 0.45359237。其他類是 0。
+
+### 動作清單
+
+```bash
+curl -s "$BASE/api/training/log/exercises" \
+  -H "Authorization: Bearer $MEAL_API_KEY"
+```
+
+`200`：`{ "exercises": [ { "name": "深蹲", "part": "下半身", "type": "重量" } ] }`
+
+### 刪除一筆
+
+```bash
+curl -s -X DELETE "$BASE/api/training/log/ENTRY_ID" \
+  -H "Authorization: Bearer $MEAL_API_KEY"
+```
+
+`200`：`{ "ok": true }`。找不到是 `404`。
+
+### 錯誤
+
+跟餐點 API 同一種 JSON。訓練這裡會看到的是 `invalid_body`、`unauthorized`、`not_found`、`server_error`。未來的日期走 `invalid_body`，說明是不能記錄未來的日期。
 
 ## 圖示
 

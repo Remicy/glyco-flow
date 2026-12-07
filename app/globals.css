@@ -546,7 +546,8 @@ a { color: inherit; }
 }
 
 /* iOS gives datetime-local an intrinsic min width that ignores width:100%. */
-.field input[type="datetime-local"] {
+.field input[type="datetime-local"],
+.field input[type="date"] {
   display: block;
   width: 100%;
   max-width: 100%;
@@ -557,7 +558,8 @@ a { color: inherit; }
   padding: 12px;
 }
 
-.field input[type="datetime-local"]::-webkit-date-and-time-value {
+.field input[type="datetime-local"]::-webkit-date-and-time-value,
+.field input[type="date"]::-webkit-datetime-edit {
   min-width: 0;
   margin: 0;
   text-align: left;
@@ -826,7 +828,7 @@ a { color: inherit; }
   font-size: 14px;
 }
 
-.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0 18px; }
 .stat-card {
   border: 1px solid var(--line);
   border-radius: 16px;

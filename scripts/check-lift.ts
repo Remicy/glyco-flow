@@ -66,7 +66,7 @@ if (!text.ok) throw new Error(text.detail)
 assert(text.data[0].strength === "5號", "free text strength is stored")
 
 function log(day: string, exerciseId: string, sets: { strength: string; unit: "kg" | "lbs" | null; reps: number | null; detail: typeof formula | null }[]) {
-  const saved = recordEntry(data, exerciseId, sets, at(day), id)
+  const saved = recordEntry(data, exerciseId, sets, day, at(day), id)
   if (!saved.ok) throw new Error(saved.detail)
   data = saved.data
 }
@@ -90,6 +90,12 @@ assert(prefill[1].detail?.barKg === 20 && prefill[1].reps === 8, "prefill keeps 
 log("2026-12-07", squat.id, [{ strength: "70", unit: "kg", reps: 3, detail: null }])
 const today = buildBoard(data, at("2026-12-07"))
 assert(today.log?.mode === "today" && today.log.entries.length === 1 && today.log.entries[0].sets[0].strength === "70", "today hides older days")
+const picked = buildBoard(data, at("2026-12-07"), "2026-12-06")
+assert(picked.day === "2026-12-06" && picked.log?.mode === "day" && picked.log.entries.length === 2, "a chosen past date shows that date")
+const emptyPast = buildBoard(data, at("2026-12-07"), "2026-01-01")
+assert(emptyPast.log == null && emptyPast.day === "2026-01-01", "an empty past date does not fall back")
+const future = recordEntry(data, squat.id, [{ strength: "1", unit: "kg", reps: 1, detail: null }], "2026-12-08", at("2026-12-07"), id)
+assert(!future.ok, "future dates are rejected")
 
 const history = buildHistory(data, at("2026-12-07"))
 assert(history.stats.week.days === 3, "7 days include today, Dec 6 and Dec 1")
@@ -131,4 +137,127 @@ const removed = deleteExercise(data, climber.id)
 if (!removed.ok) throw new Error(removed.detail)
 assert(!buildHistory(removed.data, at("2026-12-07")).days.some((day) => day.exercises.some((item) => item.name === "爬梯機")), "deleting an exercise drops its records")
 
-console.log("lift checks passed")
+const DEV_KEY = "dev-lift-key"
+
+async function apiChecks() {
+  if (process.env.DATABASE_URL) throw new Error("refusing to run lift API checks against a database")
+  process.env.MEAL_API_KEY = DEV_KEY
+  const { POST, GET } = await import("../app/api/training/log/route")
+  const { GET: listExercises } = await import("../app/api/training/log/exercises/route")
+  const { DELETE } = await import("../app/api/training/log/[id]/route")
+  const { getCatalog, removeExercise } = await import("../lib/lift-store")
+
+  const auth = { authorization: `Bearer ${DEV_KEY}`, "content-type": "application/json" }
+  const post = (body: unknown, key = DEV_KEY) =>
+    POST(
+      new Request("http://local/api/training/log", {
+        method: "POST",
+        headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    )
+  const created: string[] = []
+  let createdName = ""
+  try {
+    const denied = await post({ date: "2020-01-02", exercise: "深蹲", sets: [{ strength: "60", unit: "kg", reps: 5 }] }, "wrong-key")
+    assert(denied.status === 401, "wrong key is rejected")
+
+    const missing = await post({ date: "2020-01-02", exercise: "沒有這個動作", sets: [{ strength: "5號", unit: null, reps: 8 }] })
+    const missingBody = (await missing.json()) as { detail?: string }
+    assert(missing.status === 400 && missingBody.detail?.includes("深蹲") && missingBody.detail.includes("現有動作"), "unknown exercise lists names")
+
+    const one = await post({
+      date: "2020-01-02",
+      exercise: "深蹲",
+      sets: [
+        { strength: "60", unit: "kg", reps: 5 },
+        { strength: "5號", unit: "kg", reps: 8 },
+      ],
+    })
+    const oneBody = (await one.json()) as { ids?: string[] }
+    assert(one.status === 201 && oneBody.ids?.length === 1, "one entry returns its id")
+    created.push(...(oneBody.ids ?? []))
+
+    createdName = "助手測試動作"
+    const batch = await post([
+      { date: "2020-01-03", exercise: "深蹲", sets: [{ strength: "100", unit: "lbs", reps: 10 }] },
+      {
+        date: "2020-01-03",
+        exercise: createdName,
+        part: "上半身",
+        type: "其他",
+        sets: [{ strength: "無", unit: null, reps: 12 }],
+      },
+    ])
+    const batchBody = (await batch.json()) as { ids?: string[]; detail?: string }
+    assert(batch.status === 201 && batchBody.ids?.length === 2, "a batch returns every id")
+    created.push(...(batchBody.ids ?? []))
+
+    const partial = await post([
+      { date: "2020-01-15", exercise: "深蹲", sets: [{ strength: "40", unit: "kg", reps: 5 }] },
+      { date: "2020-01-15", exercise: "仍然沒有", sets: [{ strength: "1", unit: "kg", reps: 1 }] },
+    ])
+    assert(partial.status === 400, "a bad batch item rejects the whole batch")
+
+    const futureRes = await post({ date: "2099-01-01", exercise: "深蹲", sets: [{ strength: "60", unit: "kg", reps: 5 }] })
+    assert(futureRes.status === 400, "the API rejects a future date")
+
+    const read = await GET(
+      new Request("http://local/api/training/log?from=2020-01-02&to=2020-01-03", { headers: auth }),
+    )
+    const readBody = (await read.json()) as {
+      days: { date: string; entries: { exercise: string; part: string; type: string; volumeKg: number; sets: { strength: string }[] }[] }[]
+    }
+    assert(read.status === 200 && readBody.days.map((day) => day.date).join() === "2020-01-02,2020-01-03", "from and to are inclusive")
+    const squatDay = readBody.days[0].entries[0]
+    near(squatDay.volumeKg, 300, "text strength is left out of volume")
+    assert(squatDay.part === "下半身" && squatDay.type === "重量" && squatDay.sets[1].strength === "5號", "read body uses the exercise labels")
+    const poundsDay = readBody.days[1].entries.find((entry) => entry.exercise === "深蹲")
+    if (!poundsDay) throw new Error("missing pounds entry")
+    near(poundsDay.volumeKg, 100 * LBS_TO_KG * 10, "read volume converts pounds")
+    const otherDay = readBody.days[1].entries.find((entry) => entry.exercise === createdName)
+    assert(otherDay?.type === "其他" && otherDay.volumeKg === 0 && otherDay.part === "上半身", "other type volume stays zero")
+
+    const skipped = await GET(
+      new Request("http://local/api/training/log?from=2020-01-15&to=2020-01-15", { headers: auth }),
+    )
+    const skippedBody = (await skipped.json()) as { days: unknown[] }
+    assert(skipped.status === 200 && skippedBody.days.length === 0, "a failed batch writes nothing")
+
+    const listed = await listExercises(new Request("http://local/api/training/log/exercises", { headers: auth }))
+    const listedBody = (await listed.json()) as { exercises: { name: string; part: string; type: string }[] }
+    const added = listedBody.exercises.find((item) => item.name === createdName)
+    assert(listed.status === 200 && added?.part === "上半身" && added.type === "其他", "exercise list returns name, part, and type")
+    assert(listedBody.exercises.some((item) => item.name === "深蹲"), "seeded exercises are listed")
+
+    const removed = await DELETE(new Request("http://local/api/training/log/" + created[0], { method: "DELETE", headers: auth }), {
+      params: Promise.resolve({ id: created[0] }),
+    })
+    const removedBody = (await removed.json()) as { ok?: boolean }
+    assert(removed.status === 200 && removedBody.ok === true, "delete returns ok")
+    created.shift()
+    const after = await GET(
+      new Request("http://local/api/training/log?from=2020-01-02&to=2020-01-02", { headers: auth }),
+    )
+    const afterBody = (await after.json()) as { days: unknown[] }
+    assert(afterBody.days.length === 0, "a deleted entry leaves that day")
+  } finally {
+    for (const id of created) {
+      await DELETE(new Request("http://local/api/training/log/" + id, { method: "DELETE", headers: auth }), {
+        params: Promise.resolve({ id }),
+      })
+    }
+    if (createdName) {
+      const catalog = await getCatalog()
+      const extra = catalog.exercises.find((item) => item.name === createdName)
+      if (extra) await removeExercise(extra.id)
+    }
+  }
+}
+
+void apiChecks()
+  .then(() => console.log("lift checks passed"))
+  .catch((err: unknown) => {
+    console.error(err)
+    process.exit(1)
+  })

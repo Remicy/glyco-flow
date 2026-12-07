@@ -16,19 +16,21 @@ export function PATCH(req: Request, ctx: Ctx) {
     const body = await readBody(req)
     if (!body.ok || !body.value || typeof body.value !== "object") return jsonError(400, "invalid_body", "請給 JSON 物件")
     const sets = (body.value as { sets?: unknown }).sets
-    const saved = await saveEntry(id, sets)
+    const day = new URL(req.url).searchParams.get("day") ?? undefined
+    const saved = await saveEntry(id, sets, day)
     if (!saved.ok) return jsonError(400, "invalid_body", saved.detail)
     return json(saved.data)
   })
 }
 
-export function DELETE(_req: Request, ctx: Ctx) {
+export function DELETE(req: Request, ctx: Ctx) {
   return handle(async () => {
     if (!(await sessionOk())) return jsonError(401, "unauthorized", "請先登入")
     const { id } = await ctx.params
     if (!isId(id)) return jsonError(404, "not_found", "找不到這筆紀錄")
-    const saved = await removeEntry(id)
-    if (!saved.ok) return jsonError(404, "not_found", saved.detail)
+    const day = new URL(req.url).searchParams.get("day") ?? undefined
+    const saved = await removeEntry(id, day)
+    if (!saved.ok) return jsonError(saved.detail === "找不到這筆紀錄" ? 404 : 400, saved.detail === "找不到這筆紀錄" ? "not_found" : "invalid_body", saved.detail)
     return json(saved.data)
   })
 }

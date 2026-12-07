@@ -33,6 +33,7 @@ type Row = {
 export default function TrainPage() {
   const [phase, setPhase] = useState<"load" | "ready" | "error">("load")
   const [board, setBoard] = useState<Board | null>(null)
+  const [day, setDay] = useState("")
   const [pick, setPick] = useState("")
   const [rows, setRows] = useState<Row[]>([])
   const [newName, setNewName] = useState("")
@@ -51,6 +52,7 @@ export default function TrainPage() {
     api<Board>("/api/training/board")
       .then((data) => {
         setBoard(data)
+        setDay(data.day)
         setPhase("ready")
       })
       .catch((err: unknown) => {
@@ -58,6 +60,18 @@ export default function TrainPage() {
         setPhase("error")
       })
   }, [])
+
+  async function loadDay(nextDay: string) {
+    const data = await api<Board>(`/api/training/board?day=${encodeURIComponent(nextDay)}`)
+    setBoard(data)
+    setDay(data.day)
+    if (pick && pick !== "new") {
+      const previous = data.previous[pick]
+      const source = previous && previous.length > 0 ? previous : [null]
+      setRows(source.map((set) => rowFrom(set, data.plates, nextKey())))
+    }
+    return data
+  }
 
   function choose(value: string) {
     setPick(value)
@@ -107,7 +121,13 @@ export default function TrainPage() {
     }
     setBusy(true)
     try {
-      setBoard(await api<Board>("/api/training/entries", { method: "POST", body: JSON.stringify({ exerciseId: exercise.id, sets: sets.sets }) }))
+      const target = day || board?.today
+      setBoard(
+        await api<Board>("/api/training/entries", {
+          method: "POST",
+          body: JSON.stringify({ exerciseId: exercise.id, sets: sets.sets, day: target }),
+        }),
+      )
       setPick("")
       setRows([])
       setError(null)
@@ -125,7 +145,6 @@ export default function TrainPage() {
         <div className="col head">
           <div className="brand">
             <h1>訓練</h1>
-            {board && <p className="now">{board.heading}</p>}
           </div>
         </div>
       </header>
@@ -143,6 +162,27 @@ export default function TrainPage() {
           <>
             <section className="composer">
               {error && <p className="form-error">{error}</p>}
+              <label className="field">
+                日期
+                <input
+                  type="date"
+                  value={day || board.today}
+                  max={board.today}
+                  onChange={(event) => {
+                    const value = event.target.value
+                    if (!value) return
+                    if (value > board.today) {
+                      setError("不能記錄未來的日期")
+                      return
+                    }
+                    setError(null)
+                    void loadDay(value).catch((err: unknown) => {
+                      if (err instanceof ApiError && err.status === 401) return
+                      setError(err instanceof ApiError ? err.detail : "日期沒有換過去")
+                    })
+                  }}
+                />
+              </label>
               <label className="field">
                 動作
                 <select value={pick} onChange={(event) => choose(event.target.value)}>
@@ -500,7 +540,9 @@ function LogList({
     return `edit-${keys.current}`
   }
 
-  if (!board.log) return <p className="fine">還沒有訓練紀錄。</p>
+  if (!board.log) {
+    return <p className="fine">{board.day === board.today ? "還沒有訓練紀錄。" : "這天沒有紀錄。"}</p>
+  }
 
   const title = board.log.mode === "today" ? "今天的紀錄" : `${board.log.label}的紀錄`
 
@@ -512,7 +554,12 @@ function LogList({
     }
     setBusy(true)
     try {
-      onBoard(await api<Board>(`/api/training/entries/${entry.id}`, { method: "PATCH", body: JSON.stringify({ sets: sets.sets }) }))
+      onBoard(
+        await api<Board>(`/api/training/entries/${entry.id}?day=${encodeURIComponent(board.day)}`, {
+          method: "PATCH",
+          body: JSON.stringify({ sets: sets.sets }),
+        }),
+      )
       setEditing(null)
       onError(null)
     } catch (err) {
@@ -526,7 +573,7 @@ function LogList({
   async function remove(id: string) {
     setBusy(true)
     try {
-      onBoard(await api<Board>(`/api/training/entries/${id}`, { method: "DELETE" }))
+      onBoard(await api<Board>(`/api/training/entries/${id}?day=${encodeURIComponent(board.day)}`, { method: "DELETE" }))
       setEditing(null)
       setConfirm(null)
       onError(null)

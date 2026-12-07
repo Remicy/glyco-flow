@@ -2,22 +2,31 @@ import { randomUUID } from "crypto"
 import {
   addExercise,
   addGear,
+  applyAssistantEntries,
+  assistantExercises,
+  buildAssistantLog,
   buildBoard,
   buildExerciseHistory,
   buildHistory,
   catalogOf,
+  checkDay,
+  checkRange,
   deleteEntry,
   deleteExercise,
   deleteGear,
   gearList,
   isKind,
   isPart,
+  parseAssistantBody,
   parseDetail,
   readSetInputs,
   recordEntry,
   replaceEntry,
+  taipeiToday,
   updateExercise,
   updateGear,
+  type AssistantExercise,
+  type AssistantLog,
   type Board,
   type BodyPart,
   type Catalog,
@@ -346,8 +355,12 @@ export async function getCatalog(): Promise<Catalog> {
   return mutateStore(async (ctx) => catalogOf(await loadFrom(ctx)))
 }
 
-export async function getBoard(): Promise<Board> {
-  return mutateStore(async (ctx) => buildBoard(await loadFrom(ctx)))
+export async function getBoard(day?: string): Promise<LiftResult<Board>> {
+  const now = new Date()
+  const selected = day ?? taipeiToday(now)
+  const problem = checkDay(selected, now)
+  if (problem) return { ok: false, detail: problem }
+  return mutateStore(async (ctx) => ({ ok: true, data: buildBoard(await loadFrom(ctx), now, selected) }))
 }
 
 export async function getHistory(): Promise<HistoryView> {
@@ -388,17 +401,25 @@ export async function removeExercise(id: string): Promise<LiftResult<Catalog>> {
   return edit((data) => deleteExercise(data, id), catalogOf)
 }
 
-export async function createEntry(exerciseId: string, sets: unknown): Promise<LiftResult<Board>> {
+export async function createEntry(exerciseId: string, sets: unknown, day?: string): Promise<LiftResult<Board>> {
+  const now = new Date()
+  const target = day ?? taipeiToday(now)
+  const problem = checkDay(target, now)
+  if (problem) return { ok: false, detail: problem }
   return edit((data) => {
     const exercise = data.exercises.find((item) => item.id === exerciseId)
     if (!exercise) return { ok: false, detail: "找不到這個動作" }
     const parsed = readSetInputs(sets, exercise.kind)
     if (!parsed.ok) return parsed
-    return recordEntry(data, exerciseId, parsed.data, new Date(), newId)
-  }, buildBoard)
+    return recordEntry(data, exerciseId, parsed.data, target, now, newId)
+  }, (data) => buildBoard(data, now, target))
 }
 
-export async function saveEntry(entryId: string, sets: unknown): Promise<LiftResult<Board>> {
+export async function saveEntry(entryId: string, sets: unknown, day?: string): Promise<LiftResult<Board>> {
+  const now = new Date()
+  const target = day ?? taipeiToday(now)
+  const problem = checkDay(target, now)
+  if (problem) return { ok: false, detail: problem }
   return edit((data) => {
     const entry = data.entries.find((item) => item.id === entryId)
     if (!entry) return { ok: false, detail: "找不到這筆紀錄" }
@@ -407,11 +428,45 @@ export async function saveEntry(entryId: string, sets: unknown): Promise<LiftRes
     const parsed = readSetInputs(sets, exercise.kind)
     if (!parsed.ok) return parsed
     return replaceEntry(data, entryId, parsed.data, newId)
-  }, buildBoard)
+  }, (data) => buildBoard(data, now, target))
 }
 
-export async function removeEntry(entryId: string): Promise<LiftResult<Board>> {
-  return edit((data) => deleteEntry(data, entryId), buildBoard)
+export async function removeEntry(entryId: string, day?: string): Promise<LiftResult<Board>> {
+  const now = new Date()
+  const target = day ?? taipeiToday(now)
+  const problem = checkDay(target, now)
+  if (problem) return { ok: false, detail: problem }
+  return edit((data) => deleteEntry(data, entryId), (data) => buildBoard(data, now, target))
+}
+
+export async function importAssistantLog(body: unknown): Promise<LiftResult<{ ids: string[] }>> {
+  const now = new Date()
+  const parsed = parseAssistantBody(body, now)
+  if (!parsed.ok) return parsed
+  let ids: string[] = []
+  return edit(
+    (data) => {
+      const applied = applyAssistantEntries(data, parsed.data, now, newId)
+      if (!applied.ok) return applied
+      ids = applied.data.ids
+      return { ok: true, data: applied.data.file }
+    },
+    () => ({ ids }),
+  )
+}
+
+export async function readAssistantLog(from: string, to: string): Promise<LiftResult<AssistantLog>> {
+  const problem = checkRange(from, to)
+  if (problem) return { ok: false, detail: problem }
+  return mutateStore(async (ctx) => ({ ok: true, data: buildAssistantLog(await loadFrom(ctx), from, to) }))
+}
+
+export async function listAssistantExercises(): Promise<AssistantExercise[]> {
+  return mutateStore(async (ctx) => assistantExercises(await loadFrom(ctx)))
+}
+
+export async function deleteAssistantEntry(id: string): Promise<LiftResult<{ ok: true }>> {
+  return edit((data) => deleteEntry(data, id), () => ({ ok: true }))
 }
 
 export type { SetInput }

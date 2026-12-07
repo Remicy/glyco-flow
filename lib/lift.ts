@@ -167,7 +167,7 @@ export type EntryView = {
   kind: Intensity
   sets: SetView[]
 }
-export type LogView = { mode: "today" | "recent"; day: string; label: string; entries: EntryView[] }
+export type LogView = { mode: "today" | "recent" | "day"; day: string; label: string; entries: EntryView[] }
 export type DraftSet = {
   strength: string
   unit: WeightUnit | null
@@ -176,7 +176,7 @@ export type DraftSet = {
 }
 export type Board = {
   today: string
-  heading: string
+  day: string
   exercises: ExerciseView[]
   bars: GearView[]
   plates: GearView[]
@@ -230,17 +230,21 @@ export function taipeiToday(now = new Date()): string {
   return dayKey(now.toISOString())
 }
 
+export function checkDay(day: string, now = new Date()): string | null {
+  if (!isDayKey(day)) return "日期不對"
+  if (day > taipeiToday(now)) return "不能記錄未來的日期"
+  return null
+}
+
+export function checkRange(from: string, to: string): string | null {
+  if (!isDayKey(from) || !isDayKey(to)) return "from 和 to 要是 YYYY-MM-DD"
+  if (from > to) return "from 不能晚於 to"
+  return null
+}
+
 export function dayLabel(day: string, now = new Date()): string {
   const iso = fromTaipeiInput(`${day}T12:00`)
   return iso ? formatDayLabel(iso, now) : day
-}
-
-export function formatTrainingDate(day: string): string {
-  if (!isDayKey(day)) return day
-  const [y, m, d] = day.split("-").map(Number)
-  const date = new Date(`${day}T12:00:00+08:00`)
-  const weekday = new Intl.DateTimeFormat("zh-TW", { timeZone: "Asia/Taipei", weekday: "short" }).format(date)
-  return `${y}年${m}月${d}日 ${weekday}`
 }
 
 export function normalizeName(raw: string): string {
@@ -370,12 +374,11 @@ function logForDay(data: LiftFile, day: LiftDay, mode: LogView["mode"], now: Dat
   return { mode, day: day.day, label: dayLabel(day.day, now), entries }
 }
 
-export function buildBoard(data: LiftFile, now = new Date()): Board {
+export function buildBoard(data: LiftFile, now = new Date(), selected = taipeiToday(now)): Board {
   const today = taipeiToday(now)
-  const todayRow = data.days.find((item) => item.day === today)
-  const todayLog = todayRow ? logForDay(data, todayRow, "today", now) : null
-  let log = todayLog
-  if (!log) {
+  const row = data.days.find((item) => item.day === selected)
+  let log = row ? logForDay(data, row, selected === today ? "today" : "day", now) : null
+  if (!log && selected === today) {
     const past = [...data.days].filter((item) => item.day < today).sort((a, b) => b.day.localeCompare(a.day))
     for (const day of past) {
       log = logForDay(data, day, "recent", now)
@@ -384,12 +387,12 @@ export function buildBoard(data: LiftFile, now = new Date()): Board {
   }
   const previous: Record<string, DraftSet[]> = {}
   for (const exercise of data.exercises) {
-    const draft = lastDraft(data, exercise.id, today)
+    const draft = lastDraft(data, exercise.id, selected)
     if (draft) previous[exercise.id] = draft
   }
   return {
     today,
-    heading: formatTrainingDate(today),
+    day: selected,
     exercises: exerciseList(data.exercises),
     bars: gearList(data.bars),
     plates: gearList(data.plates),
@@ -687,18 +690,20 @@ export function recordEntry(
   data: LiftFile,
   exerciseId: string,
   sets: SetInput[],
+  dayKeyValue: string,
   now: Date,
   newId: () => string,
 ): LiftResult<LiftFile> {
+  const problem = checkDay(dayKeyValue, now)
+  if (problem) return { ok: false, detail: problem }
   const exercise = exerciseOf(data, exerciseId)
   if (!exercise) return { ok: false, detail: "找不到這個動作" }
   const checked = readSetInputs(sets, exercise.kind)
   if (!checked.ok) return checked
   const next = clone(data)
-  const today = taipeiToday(now)
-  let day = next.days.find((item) => item.day === today)
+  let day = next.days.find((item) => item.day === dayKeyValue)
   if (!day) {
-    day = { id: newId(), day: today, createdAt: now.toISOString() }
+    day = { id: newId(), day: dayKeyValue, createdAt: now.toISOString() }
     next.days.push(day)
   }
   if (entriesOf(next, day.id).length >= 40) return { ok: false, detail: "一天最多 40 個動作" }
@@ -746,4 +751,169 @@ function makeSet(id: string, entryId: string, position: number, input: SetInput)
 function dropEmptyDays(data: LiftFile) {
   const used = new Set(data.entries.map((entry) => entry.dayId))
   data.days = data.days.filter((day) => used.has(day.id))
+}
+
+const PART_INPUT: Record<string, BodyPart> = { 上半身: "upper", 下半身: "lower", 全身: "full" }
+const KIND_INPUT: Record<string, Intensity> = { 重量: "weight", 其他: "other" }
+
+export type AssistantSet = { strength: string; unit: WeightUnit | null; reps: number | null }
+export type AssistantDraft = {
+  date: string
+  exercise: string
+  sets: AssistantSet[]
+  part: BodyPart | null
+  kind: Intensity | null
+}
+export type AssistantEntryView = {
+  id: string
+  exercise: string
+  part: string
+  type: string
+  sets: AssistantSet[]
+  volumeKg: number
+}
+export type AssistantLog = { days: { date: string; entries: AssistantEntryView[] }[] }
+export type AssistantExercise = { name: string; part: string; type: string }
+
+export function parseAssistantBody(value: unknown, now = new Date()): LiftResult<AssistantDraft[]> {
+  if (Array.isArray(value)) {
+    if (value.length === 0) return { ok: false, detail: "至少要有一筆" }
+    if (value.length > 200) return { ok: false, detail: "一次最多 200 筆" }
+  } else if (!value || typeof value !== "object") {
+    return { ok: false, detail: "請給 JSON 物件或陣列" }
+  }
+  const list = Array.isArray(value) ? value : [value]
+  const drafts: AssistantDraft[] = []
+  for (const item of list) {
+    const parsed = parseAssistantEntry(item, now)
+    if (!parsed.ok) return parsed
+    drafts.push(parsed.data)
+  }
+  return { ok: true, data: drafts }
+}
+
+function parseAssistantEntry(value: unknown, now: Date): LiftResult<AssistantDraft> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false, detail: "每一筆要是物件" }
+  const body = value as Record<string, unknown>
+  if (typeof body.date !== "string") return { ok: false, detail: "日期要是 YYYY-MM-DD" }
+  const problem = checkDay(body.date, now)
+  if (problem) return { ok: false, detail: problem }
+  if (typeof body.exercise !== "string" || !normalizeName(body.exercise)) return { ok: false, detail: "請給動作名稱" }
+  let part: BodyPart | null = null
+  if (body.part != null) {
+    if (typeof body.part !== "string" || !PART_INPUT[body.part]) return { ok: false, detail: "部位要是上半身、下半身或全身" }
+    part = PART_INPUT[body.part]
+  }
+  let kind: Intensity | null = null
+  if (body.type != null) {
+    if (typeof body.type !== "string" || !KIND_INPUT[body.type]) return { ok: false, detail: "類型要是重量或其他" }
+    kind = KIND_INPUT[body.type]
+  }
+  const sets = readAssistantSets(body.sets)
+  if (!sets.ok) return sets
+  return { ok: true, data: { date: body.date, exercise: normalizeName(body.exercise), sets: sets.data, part, kind } }
+}
+
+function readAssistantSets(value: unknown): LiftResult<AssistantSet[]> {
+  if (!Array.isArray(value) || value.length === 0) return { ok: false, detail: "至少要有一組" }
+  if (value.length > 30) return { ok: false, detail: "一次最多 30 組" }
+  const sets: AssistantSet[] = []
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return { ok: false, detail: "組數格式不對" }
+    const body = item as { strength?: unknown; unit?: unknown; reps?: unknown }
+    if (typeof body.strength !== "string") return { ok: false, detail: "強度要是文字" }
+    if (body.strength.trim().length > 80) return { ok: false, detail: "強度最多 80 字" }
+    if (body.unit != null && body.unit !== "kg" && body.unit !== "lbs") return { ok: false, detail: "單位要是 kg、lbs 或 null" }
+    let reps: number | null = null
+    if (body.reps != null) {
+      if (typeof body.reps !== "number" || !Number.isInteger(body.reps) || body.reps < 0 || body.reps > 999) {
+        return { ok: false, detail: "次數要是 0 到 999 的整數或 null" }
+      }
+      reps = body.reps
+    }
+    const unit: WeightUnit | null = body.unit === "lbs" ? "lbs" : body.unit === "kg" ? "kg" : null
+    sets.push({ strength: body.strength.trim(), unit, reps })
+  }
+  return { ok: true, data: sets }
+}
+
+function exerciseNames(data: LiftFile): string {
+  return exerciseList(data.exercises).map((item) => item.name).join("、")
+}
+
+function findByName(data: LiftFile, name: string): Exercise | undefined {
+  return data.exercises.find((item) => normalizeName(item.name) === name)
+}
+
+export function applyAssistantEntries(
+  data: LiftFile,
+  drafts: AssistantDraft[],
+  now: Date,
+  newId: () => string,
+): LiftResult<{ file: LiftFile; ids: string[] }> {
+  let next = data
+  const ids: string[] = []
+  for (const draft of drafts) {
+    let exercise = findByName(next, draft.exercise)
+    if (!exercise) {
+      if (!draft.part || !draft.kind) {
+        return { ok: false, detail: `找不到「${draft.exercise}」。現有動作：${exerciseNames(next)}` }
+      }
+      const added = addExercise(next, draft.exercise, draft.part, draft.kind, now, newId)
+      if (!added.ok) return added
+      next = added.data
+      exercise = findByName(next, draft.exercise)
+      if (!exercise) return { ok: false, detail: "找不到這個動作" }
+    }
+    const matched = exercise
+    if (matched.kind === "other" && draft.sets.some((set) => set.unit != null)) {
+      return { ok: false, detail: `「${matched.name}」是其他類，單位要是 null` }
+    }
+    const sets: SetInput[] = draft.sets.map((set) => ({
+      strength: set.strength,
+      unit: matched.kind === "weight" ? (set.unit ?? "kg") : null,
+      reps: set.reps,
+      detail: null,
+    }))
+    const before = new Set(next.entries.map((entry) => entry.id))
+    const saved = recordEntry(next, matched.id, sets, draft.date, now, newId)
+    if (!saved.ok) return saved
+    next = saved.data
+    const created = next.entries.find((entry) => !before.has(entry.id))
+    if (!created) return { ok: false, detail: "沒有寫入" }
+    ids.push(created.id)
+  }
+  return { ok: true, data: { file: next, ids } }
+}
+
+export function buildAssistantLog(data: LiftFile, from: string, to: string): AssistantLog {
+  const days = [...data.days].filter((day) => day.day >= from && day.day <= to).sort((a, b) => a.day.localeCompare(b.day))
+  const out: AssistantLog["days"] = []
+  for (const day of days) {
+    const entries: AssistantEntryView[] = []
+    for (const entry of entriesOf(data, day.id)) {
+      const exercise = exerciseOf(data, entry.exerciseId)
+      if (!exercise) continue
+      const sets = setsOf(data, entry.id)
+      const volumeKg = sets.reduce((sum, set) => sum + setVolumeKg(set, exercise.kind), 0)
+      entries.push({
+        id: entry.id,
+        exercise: exercise.name,
+        part: PART_LABEL[exercise.part],
+        type: KIND_LABEL[exercise.kind],
+        sets: sets.map((set) => ({ strength: set.strength, unit: set.unit, reps: set.reps })),
+        volumeKg: exercise.kind === "weight" ? volumeKg : 0,
+      })
+    }
+    if (entries.length > 0) out.push({ date: day.day, entries })
+  }
+  return { days: out }
+}
+
+export function assistantExercises(data: LiftFile): AssistantExercise[] {
+  return exerciseList(data.exercises).map((item) => ({
+    name: item.name,
+    part: PART_LABEL[item.part],
+    type: KIND_LABEL[item.kind],
+  }))
 }
