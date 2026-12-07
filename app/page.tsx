@@ -4,6 +4,7 @@ import Link from "next/link"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { GlycogenBubble } from "@/components/bubbles"
 import { Cog, Mark, SquarePenIcon, TrashIcon } from "@/components/icons"
+import { TabBar } from "@/components/tab-bar"
 import { EntrySheet, type SheetState } from "@/components/sheets"
 import { ApiError, api } from "@/lib/client"
 import { formatAbsorbHours, glycogenWaterKg, mealSettlements, recentFatGrams, simulate, type SimResult } from "@/lib/sim"
@@ -255,7 +256,7 @@ export default function HomePage() {
   }
 
   return (
-    <div className="page">
+    <div className="page with-tabs">
       <header className="top">
         <div className="col head">
           <div className="brand">
@@ -463,6 +464,7 @@ export default function HomePage() {
           }}
         />
       )}
+      <TabBar />
     </div>
   )
 }

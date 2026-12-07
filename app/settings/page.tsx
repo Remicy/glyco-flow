@@ -1,8 +1,8 @@
 "use client"
 
-import Link from "next/link"
 import { useEffect, useState, type FormEvent } from "react"
-import { BackIcon } from "@/components/icons"
+import { GearEditor } from "@/components/gear-editor"
+import { TabBar } from "@/components/tab-bar"
 import { ApiError, api } from "@/lib/client"
 import { COEFFICIENT_FIELDS, DEFAULT_COEFFICIENTS, mergeCoefficients } from "@/lib/defaults"
 import type { Coefficients, PublicSettings } from "@/lib/types"
@@ -181,17 +181,15 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="page">
+    <div className="page with-tabs">
       <header className="top">
         <div className="col head">
-          <Link href="/" className="back">
-            <BackIcon />
-            返回
-          </Link>
+          <div className="brand">
+            <h1>設定</h1>
+          </div>
         </div>
       </header>
       <main className="col stack">
-        <h1>設定</h1>
         {phase === "load" && <p className="fine">載入中…</p>}
         {phase === "error" && (
           <div className="empty">
@@ -286,12 +284,14 @@ export default function SettingsPage() {
                 {busy ? "儲存中…" : "儲存"}
               </button>
             </form>
+            <GearEditor />
             <button type="button" className="btn ghost logout" onClick={() => void logout()}>
               登出
             </button>
           </>
         )}
       </main>
+      <TabBar />
     </div>
   )
 }

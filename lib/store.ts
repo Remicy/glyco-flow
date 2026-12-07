@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, writeFile } from "fs/promises"
 import path from "path"
 import { neon, NeonDbError } from "@neondatabase/serverless"
 import { DEFAULT_BODY, mergeCoefficients } from "./defaults"
+import { DEFAULT_BAR_KG, DEFAULT_PLATE_KG, type LiftFile } from "./lift"
 import type { Coefficients, Exercise, Meal, PublicSettings } from "./types"
 import type { ExerciseInput, MealInput, SettingsInput } from "./validate"
 
@@ -32,6 +33,8 @@ type FileShape = {
   meals: Meal[]
   exercises: Exercise[]
   sessions: SessionRow[]
+  /** Strength log. Absent on files written before it existed. */
+  lifts?: LiftFile
 }
 
 type Bag = {
@@ -139,15 +142,45 @@ async function writeAtomic(data: FileShape) {
   }
 }
 
+function freshLiftFile(): LiftFile {
+  return {
+    gearSeeded: true,
+    bars: DEFAULT_BAR_KG.map((kg, position) => ({ id: randomUUID(), kg, position })),
+    plates: DEFAULT_PLATE_KG.map((kg, position) => ({ id: randomUUID(), kg, position })),
+    moves: [],
+    days: [],
+    blocks: [],
+    sets: [],
+  }
+}
+
+function attachLifts(data: FileShape): boolean {
+  if (!data.lifts) {
+    data.lifts = freshLiftFile()
+    return true
+  }
+  if (data.lifts.gearSeeded) return false
+  const seeded = freshLiftFile()
+  if (data.lifts.bars.length === 0) data.lifts.bars = seeded.bars
+  if (data.lifts.plates.length === 0) data.lifts.plates = seeded.plates
+  data.lifts.gearSeeded = true
+  return true
+}
+
 async function loadFile(): Promise<FileShape> {
-  if (state.cache) return state.cache
+  if (state.cache) {
+    if (attachLifts(state.cache)) await writeAtomic(state.cache)
+    return state.cache
+  }
   const raw = await readFile(FILE, "utf8")
   const parsed = JSON.parse(raw) as FileShape
   if (!parsed || parsed.version !== 1 || !parsed.settings) throw new Error("bad data file")
   if (!parsed.meals) parsed.meals = []
   if (!parsed.exercises) parsed.exercises = []
   if (!parsed.sessions) parsed.sessions = []
+  const dirty = attachLifts(parsed)
   state.cache = parsed
+  if (dirty) await writeAtomic(parsed)
   return parsed
 }
 
@@ -165,6 +198,7 @@ function ensureFile(): Promise<void> {
         meals: [],
         exercises: [],
         sessions: [],
+        lifts: freshLiftFile(),
       })
     }
   }).catch((err: unknown) => {
@@ -218,6 +252,50 @@ const SCHEMA = [
     token_hash TEXT PRIMARY KEY,
     expires_at TIMESTAMPTZ NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS glyco_lift_meta (
+    id SMALLINT PRIMARY KEY CHECK (id = 1),
+    gear_seeded BOOLEAN NOT NULL DEFAULT FALSE
+  )`,
+  `CREATE TABLE IF NOT EXISTS glyco_lift_bars (
+    id TEXT PRIMARY KEY,
+    kg DOUBLE PRECISION NOT NULL,
+    position INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS glyco_lift_plates (
+    id TEXT PRIMARY KEY,
+    kg DOUBLE PRECISION NOT NULL,
+    position INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS glyco_lift_moves (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS glyco_lift_moves_name_idx ON glyco_lift_moves (lower(name))`,
+  `CREATE TABLE IF NOT EXISTS glyco_lift_days (
+    id TEXT PRIMARY KEY,
+    day TEXT NOT NULL UNIQUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE TABLE IF NOT EXISTS glyco_lift_blocks (
+    id TEXT PRIMARY KEY,
+    day_id TEXT NOT NULL REFERENCES glyco_lift_days (id) ON DELETE CASCADE,
+    move_id TEXT NOT NULL REFERENCES glyco_lift_moves (id),
+    position INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS glyco_lift_blocks_day_idx ON glyco_lift_blocks (day_id)`,
+  `CREATE INDEX IF NOT EXISTS glyco_lift_blocks_move_idx ON glyco_lift_blocks (move_id)`,
+  `CREATE TABLE IF NOT EXISTS glyco_lift_sets (
+    id TEXT PRIMARY KEY,
+    block_id TEXT NOT NULL REFERENCES glyco_lift_blocks (id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    weight_text TEXT NOT NULL DEFAULT '',
+    weight_kg DOUBLE PRECISION,
+    reps INTEGER,
+    note TEXT,
+    detail JSONB
+  )`,
+  `CREATE INDEX IF NOT EXISTS glyco_lift_sets_block_idx ON glyco_lift_sets (block_id)`,
 ]
 
 async function seedSettings() {
@@ -242,11 +320,38 @@ async function seedSettings() {
   }
 }
 
+async function seedLiftGear() {
+  const meta = await query<{ id: number }>(`SELECT id FROM glyco_lift_meta WHERE id = 1`)
+  if (meta.length > 0) return
+  const bars = await query<{ id: string }>(`SELECT id FROM glyco_lift_bars LIMIT 1`)
+  if (bars.length === 0) {
+    for (let i = 0; i < DEFAULT_BAR_KG.length; i += 1) {
+      await query(`INSERT INTO glyco_lift_bars (id, kg, position) VALUES ($1, $2, $3)`, [
+        randomUUID(),
+        DEFAULT_BAR_KG[i],
+        i,
+      ])
+    }
+  }
+  const plates = await query<{ id: string }>(`SELECT id FROM glyco_lift_plates LIMIT 1`)
+  if (plates.length === 0) {
+    for (let i = 0; i < DEFAULT_PLATE_KG.length; i += 1) {
+      await query(`INSERT INTO glyco_lift_plates (id, kg, position) VALUES ($1, $2, $3)`, [
+        randomUUID(),
+        DEFAULT_PLATE_KG[i],
+        i,
+      ])
+    }
+  }
+  await query(`INSERT INTO glyco_lift_meta (id, gear_seeded) VALUES (1, TRUE) ON CONFLICT (id) DO NOTHING`)
+}
+
 function ensureDb(): Promise<void> {
   if (state.dbReady) return state.dbReady
   const pending = (async () => {
     for (const statement of SCHEMA) await query(statement)
     await seedSettings()
+    await seedLiftGear()
   })().catch((err: unknown) => {
     if (state.dbReady === pending) state.dbReady = null
     throw err
@@ -643,4 +748,30 @@ export async function deleteExercise(id: string): Promise<boolean> {
   }
   const rows = await query(`DELETE FROM glyco_exercises WHERE id = $1 RETURNING id`, [id])
   return rows.length > 0
+}
+
+export type StoreQuery = <T extends Record<string, unknown>>(text: string, params?: unknown[]) => Promise<T[]>
+
+export async function mutateStore<T>(
+  fn: (ctx: { db: boolean; data: FileShape | null; writeFile: () => Promise<void>; query: StoreQuery }) => Promise<T>,
+): Promise<T> {
+  await ensureReady()
+  return locked(async () => {
+    if (!usingDb()) {
+      const data = await loadFile()
+      return fn({
+        db: false,
+        data,
+        writeFile: () => writeAtomic(data),
+        query,
+      })
+    }
+    return fn({ db: true, data: null, writeFile: async () => undefined, query })
+  })
+}
+
+export async function dbTransaction(statements: { text: string; params?: unknown[] }[]): Promise<void> {
+  if (statements.length === 0) return
+  const client = db()
+  await client.transaction((sql) => statements.map((statement) => sql.query(statement.text, statement.params ?? [])))
 }
