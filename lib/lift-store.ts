@@ -23,6 +23,7 @@ import {
   readSetInputs,
   recordEntry,
   replaceEntry,
+  setExerciseFavorite,
   taipeiToday,
   updateExercise,
   updateGear,
@@ -52,6 +53,7 @@ type ExerciseRow = {
   name: string
   part: string
   kind: string
+  favorite: boolean | null
   position: number
   created_at: unknown
 }
@@ -84,7 +86,7 @@ async function loadDb(query: StoreQuery): Promise<LiftFile> {
   const bars = await query<GearRow>(`SELECT id, kg, position FROM glyco_lift_bars ORDER BY position, id`)
   const plates = await query<GearRow>(`SELECT id, kg, position FROM glyco_lift_plates ORDER BY position, id`)
   const exercises = await query<ExerciseRow>(
-    `SELECT id, name, part, kind, position, created_at FROM glyco_lift_exercises ORDER BY position, id`,
+    `SELECT id, name, part, kind, favorite, position, created_at FROM glyco_lift_exercises ORDER BY position, id`,
   )
   const days = await query<DayRow>(`SELECT id, day, created_at FROM glyco_lift_days ORDER BY day, id`)
   const entries = await query<EntryRow>(
@@ -114,6 +116,7 @@ function exerciseFrom(row: ExerciseRow): Exercise {
     name: String(row.name),
     part: isPart(row.part) ? row.part : "full",
     kind: isKind(row.kind) ? row.kind : "other",
+    favorite: row.favorite === true,
     position: Number(row.position),
     createdAt: iso(row.created_at),
   }
@@ -203,12 +206,10 @@ function statements(before: LiftFile, after: LiftFile): Stmt[] {
       new Set(after.entries.map((entry) => entry.id)),
     ),
   )
-  stmts.push(
-    ...missing(
-      "glyco_lift_days",
-      before.days.map((day) => day.id),
-      new Set(after.days.map((day) => day.id)),
-    ),
+  const dayDeletes = missing(
+    "glyco_lift_days",
+    before.days.map((day) => day.id),
+    new Set(after.days.map((day) => day.id)),
   )
   stmts.push(
     ...missing(
@@ -225,19 +226,20 @@ function statements(before: LiftFile, after: LiftFile): Stmt[] {
     const prev = exercisesBefore.get(exercise.id)
     if (!prev) {
       stmts.push({
-        text: `INSERT INTO glyco_lift_exercises (id, name, part, kind, position, created_at)
-          VALUES ($1, $2, $3, $4, $5, $6::timestamptz)`,
-        params: [exercise.id, exercise.name, exercise.part, exercise.kind, exercise.position, exercise.createdAt],
+        text: `INSERT INTO glyco_lift_exercises (id, name, part, kind, position, created_at, favorite)
+          VALUES ($1, $2, $3, $4, $5, $6::timestamptz, $7)`,
+        params: [exercise.id, exercise.name, exercise.part, exercise.kind, exercise.position, exercise.createdAt, exercise.favorite],
       })
     } else if (
       prev.name !== exercise.name ||
       prev.part !== exercise.part ||
       prev.kind !== exercise.kind ||
-      prev.position !== exercise.position
+      prev.position !== exercise.position ||
+      prev.favorite !== exercise.favorite
     ) {
       stmts.push({
-        text: `UPDATE glyco_lift_exercises SET name = $2, part = $3, kind = $4, position = $5 WHERE id = $1`,
-        params: [exercise.id, exercise.name, exercise.part, exercise.kind, exercise.position],
+        text: `UPDATE glyco_lift_exercises SET name = $2, part = $3, kind = $4, position = $5, favorite = $6 WHERE id = $1`,
+        params: [exercise.id, exercise.name, exercise.part, exercise.kind, exercise.position, exercise.favorite],
       })
     }
   }
@@ -258,13 +260,14 @@ function statements(before: LiftFile, after: LiftFile): Stmt[] {
         text: `INSERT INTO glyco_lift_entries (id, day_id, exercise_id, position) VALUES ($1, $2, $3, $4)`,
         params: [entry.id, entry.dayId, entry.exerciseId, entry.position],
       })
-    } else if (prev.position !== entry.position) {
+    } else if (prev.position !== entry.position || prev.dayId !== entry.dayId) {
       stmts.push({
-        text: `UPDATE glyco_lift_entries SET position = $2 WHERE id = $1`,
-        params: [entry.id, entry.position],
+        text: `UPDATE glyco_lift_entries SET day_id = $2, position = $3 WHERE id = $1`,
+        params: [entry.id, entry.dayId, entry.position],
       })
     }
   }
+  stmts.push(...dayDeletes)
   const setsBefore = new Map(before.sets.map((set) => [set.id, set]))
   for (const set of after.sets) {
     const prev = setsBefore.get(set.id)
@@ -420,11 +423,19 @@ export async function createEntry(exerciseId: string, sets: unknown, day?: strin
   }, (data) => buildBoard(data, now, target))
 }
 
-export async function saveEntry(entryId: string, sets: unknown, day?: string): Promise<LiftResult<Board>> {
+export async function saveFavorite(id: string, favorite: boolean): Promise<LiftResult<{ id: string; favorite: boolean }>> {
+  return edit((data) => setExerciseFavorite(data, id, favorite), () => ({ id, favorite }))
+}
+
+export async function saveEntry(entryId: string, sets: unknown, day?: string, moveDay?: string): Promise<LiftResult<Board>> {
   const now = new Date()
   const target = day ?? taipeiToday(now)
   const problem = checkDay(target, now)
   if (problem) return { ok: false, detail: problem }
+  if (moveDay != null && moveDay !== target) {
+    const moved = checkDay(moveDay, now)
+    if (moved) return { ok: false, detail: moved }
+  }
   return edit((data) => {
     const entry = data.entries.find((item) => item.id === entryId)
     if (!entry) return { ok: false, detail: "找不到這筆紀錄" }
@@ -432,7 +443,7 @@ export async function saveEntry(entryId: string, sets: unknown, day?: string): P
     if (!exercise) return { ok: false, detail: "找不到這個動作" }
     const parsed = readSetInputs(sets, exercise.kind)
     if (!parsed.ok) return parsed
-    return replaceEntry(data, entryId, parsed.data, newId)
+    return replaceEntry(data, entryId, parsed.data, newId, moveDay ? { day: moveDay, now } : undefined)
   }, (data) => buildBoard(data, now, target))
 }
 

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { Check, Dumbbell, Plus, SquarePen, Trash2, X } from "lucide-react"
+import { FavoriteStar } from "@/components/favorite-star"
 import { PageHeader } from "@/components/page-header"
 import { SetEditor, copyRow, rowFrom, rowsToSets, type Row } from "@/components/set-editor"
 import { TabBar } from "@/components/tab-bar"
@@ -170,7 +171,7 @@ export default function TrainPage() {
                 <select value={pick} onChange={(event) => choose(event.target.value)}>
                   <option value="">選擇動作</option>
                   {PARTS.map((part) => {
-                    const items = board.exercises.filter((item) => item.part === part)
+                    const items = board.exercises.filter((item) => item.part === part && (item.favorite || item.id === pick))
                     if (items.length === 0) return null
                     return (
                       <optgroup key={part} label={PART_LABEL[part]}>
@@ -262,6 +263,7 @@ function LogList({
   onError: (message: string | null) => void
 }) {
   const [editing, setEditing] = useState<string | null>(null)
+  const [editDay, setEditDay] = useState("")
   const [rows, setRows] = useState<Row[]>([])
   const [busy, setBusy] = useState(false)
   const [confirm, setConfirm] = useState<string | null>(null)
@@ -284,12 +286,20 @@ function LogList({
       onError(sets.detail)
       return
     }
+    if (!editDay) {
+      onError("請選擇日期")
+      return
+    }
+    if (editDay > board.today) {
+      onError("不能記錄未來的日期")
+      return
+    }
     setBusy(true)
     try {
       onBoard(
         await api<Board>(`/api/training/entries/${entry.id}?day=${encodeURIComponent(board.day)}`, {
           method: "PATCH",
-          body: JSON.stringify({ sets: sets.sets }),
+          body: JSON.stringify({ sets: sets.sets, day: editDay }),
         }),
       )
       setEditing(null)
@@ -317,13 +327,30 @@ function LogList({
     }
   }
 
+  async function toggleFavorite(exerciseId: string, favorite: boolean) {
+    const next = !favorite
+    onBoard(withFavorite(board, exerciseId, next))
+    try {
+      await api(`/api/training/exercises/${exerciseId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ favorite: next }),
+      })
+      onError(null)
+    } catch (err) {
+      onBoard(withFavorite(board, exerciseId, favorite))
+      if (err instanceof ApiError && err.status === 401) return
+      onError(err instanceof ApiError ? err.detail : "沒有寫入")
+    }
+  }
+
   return (
     <section className="log-list">
       <h2 className="section-label">{title}</h2>
       {board.log.entries.map((entry) => (
         <article className={`lift-card part-${entry.part}`} key={entry.id}>
           <div className="lift-head">
-            <div>
+            <FavoriteStar name={entry.name} on={entry.favorite} onToggle={() => void toggleFavorite(entry.exerciseId, entry.favorite)} />
+            <div className="card-id">
               <h3>{entry.name}</h3>
               <p className="part-label">
                 {PART_LABEL[entry.part]}・{KIND_LABEL[entry.kind]}
@@ -338,6 +365,7 @@ function LogList({
                   title="修改"
                   onClick={() => {
                     setEditing(entry.id)
+                    setEditDay(board.day)
                     setConfirm(null)
                     setRows(entry.sets.map((set) => rowFrom(set, board.plates, nextKey())))
                   }}
@@ -365,6 +393,25 @@ function LogList({
           </div>
           {editing === entry.id ? (
             <>
+              <label className="field">
+                日期
+                <input
+                  type="date"
+                  aria-label="紀錄日期"
+                  value={editDay}
+                  max={board.today}
+                  onChange={(event) => {
+                    const value = event.target.value
+                    if (!value) return
+                    if (value > board.today) {
+                      onError("不能記錄未來的日期")
+                      return
+                    }
+                    onError(null)
+                    setEditDay(value)
+                  }}
+                />
+              </label>
               <SetEditor
                 kind={entry.kind}
                 rows={rows}
@@ -408,4 +455,17 @@ function LogList({
       ))}
     </section>
   )
+}
+
+function withFavorite(board: Board, exerciseId: string, favorite: boolean): Board {
+  return {
+    ...board,
+    exercises: board.exercises.map((item) => (item.id === exerciseId ? { ...item, favorite } : item)),
+    log: board.log
+      ? {
+          ...board.log,
+          entries: board.log.entries.map((entry) => (entry.exerciseId === exerciseId ? { ...entry, favorite } : entry)),
+        }
+      : null,
+  }
 }

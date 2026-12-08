@@ -2,6 +2,7 @@ import {
   DEFAULT_EXERCISES,
   LBS_TO_KG,
   addExercise,
+  applyAssistantEntries,
   buildBoard,
   buildExerciseHistory,
   buildHistory,
@@ -16,6 +17,7 @@ import {
   parseAmount,
   readSetInputs,
   recordEntry,
+  replaceEntry,
   setVolumeKg,
   type LiftFile,
 } from "../lib/lift"
@@ -286,6 +288,71 @@ const sided = recordEntry(
 )
 if (!sided.ok) throw new Error(sided.detail)
 assert(buildExerciseHistory(sided.data, sideId, at("2026-12-07"))?.chart.countAxis === "秒", "a tie between 秒 and 分 charts seconds")
+
+const favoriteBase = defaultLiftFile(id)
+assert(favoriteBase.exercises.every((item) => item.favorite), "seeded exercises start as favorites")
+const stripped = {
+  ...favoriteBase,
+  exercises: favoriteBase.exercises.map((exercise) => {
+    const copy = { ...exercise }
+    delete (copy as { favorite?: boolean }).favorite
+    return copy
+  }),
+} as LiftFile
+const migratedFavorites = normalizeLiftFile(stripped, id)
+assert(migratedFavorites.changed && migratedFavorites.file.exercises.every((item) => item.favorite), "missing favorites become true")
+const keptFalse = normalizeLiftFile(
+  {
+    ...migratedFavorites.file,
+    exercises: migratedFavorites.file.exercises.map((item, index) => (index === 0 ? { ...item, favorite: false } : item)),
+  },
+  id,
+)
+assert(!keptFalse.changed && keptFalse.file.exercises[0]?.favorite === false, "an explicit false favorite stays false")
+const addedFav = addExercise(favoriteBase, "新的引體", "upper", "other", at("2026-12-07"), id)
+if (!addedFav.ok) throw new Error(addedFav.detail)
+assert(addedFav.data.exercises.find((item) => item.name === "新的引體")?.favorite === false, "a new exercise is not a favorite")
+const menu = buildBoard(addedFav.data, at("2026-12-07")).exercises.filter((item) => item.favorite)
+assert(menu.every((item) => item.name !== "新的引體") && menu.some((item) => item.name === "深蹲"), "the dropdown keeps only favorites")
+const assisted = applyAssistantEntries(
+  favoriteBase,
+  [{ date: "2026-12-01", exercise: "助手新動作", part: "upper", kind: "other", sets: [{ strength: "無", unit: null, reps: 4, repsUnit: "下" }] }],
+  at("2026-12-07"),
+  id,
+)
+if (!assisted.ok) throw new Error(assisted.detail)
+assert(assisted.data.file.exercises.find((item) => item.name === "助手新動作")?.favorite === false, "the assistant creates a non-favorite")
+assert(assisted.data.file.exercises.find((item) => item.name === "深蹲")?.favorite === true, "an existing exercise keeps its favorite")
+const squatId = favoriteBase.exercises.find((item) => item.name === "深蹲")?.id ?? ""
+const loggedMove = recordEntry(
+  favoriteBase,
+  squatId,
+  [{ strength: "50", unit: "kg", reps: 5, repsUnit: "下", detail: null }],
+  "2026-12-06",
+  at("2026-12-06"),
+  id,
+)
+if (!loggedMove.ok) throw new Error(loggedMove.detail)
+const moved = replaceEntry(
+  loggedMove.data,
+  loggedMove.data.entries[0]?.id ?? "",
+  [{ strength: "50", unit: "kg", reps: 5, repsUnit: "下", detail: null }],
+  id,
+  { day: "2026-11-20", now: at("2026-12-07") },
+)
+if (!moved.ok) throw new Error(moved.detail)
+assert(!moved.data.days.some((day) => day.day === "2026-12-06"), "an emptied day is removed")
+const movedHistory = buildHistory(moved.data, at("2026-12-07"))
+assert(movedHistory.days.some((day) => day.day === "2026-11-20"), "history follows the new date")
+assert(movedHistory.stats.week.days === 0 && movedHistory.stats.month.sets.lower === 1, "stats follow the new date")
+const blockedMove = replaceEntry(
+  loggedMove.data,
+  loggedMove.data.entries[0]?.id ?? "",
+  [{ strength: "50", unit: "kg", reps: 5, repsUnit: "下", detail: null }],
+  id,
+  { day: "2026-12-08", now: at("2026-12-07") },
+)
+assert(!blockedMove.ok && loggedMove.data.days.some((day) => day.day === "2026-12-06"), "a record cannot move to a future date")
 
 const removed = deleteExercise(data, climber.id)
 if (!removed.ok) throw new Error(removed.detail)

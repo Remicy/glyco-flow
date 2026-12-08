@@ -256,6 +256,7 @@ const SCHEMA = [
     name TEXT NOT NULL,
     part TEXT NOT NULL,
     kind TEXT NOT NULL,
+    favorite BOOLEAN NOT NULL DEFAULT FALSE,
     position INTEGER NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`,
@@ -285,6 +286,8 @@ const SCHEMA = [
   )`,
   `CREATE INDEX IF NOT EXISTS glyco_lift_sets_entry_idx ON glyco_lift_sets (entry_id)`,
   `ALTER TABLE glyco_lift_sets ADD COLUMN IF NOT EXISTS reps_unit TEXT NOT NULL DEFAULT '下'`,
+  `ALTER TABLE glyco_lift_exercises ADD COLUMN IF NOT EXISTS favorite BOOLEAN NOT NULL DEFAULT TRUE`,
+  `ALTER TABLE glyco_lift_exercises ALTER COLUMN favorite SET DEFAULT FALSE`,
 ]
 
 async function seedSettings() {
@@ -368,8 +371,8 @@ async function seedLiftGear() {
     for (let i = 0; i < DEFAULT_EXERCISES.length; i += 1) {
       const item = DEFAULT_EXERCISES[i]
       await query(
-        `INSERT INTO glyco_lift_exercises (id, name, part, kind, position, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6::timestamptz)`,
+        `INSERT INTO glyco_lift_exercises (id, name, part, kind, position, created_at, favorite)
+         VALUES ($1, $2, $3, $4, $5, $6::timestamptz, TRUE)`,
         [randomUUID(), item.name, item.part, item.kind, i, createdAt],
       )
     }

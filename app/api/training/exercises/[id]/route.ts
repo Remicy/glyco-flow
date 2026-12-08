@@ -1,7 +1,7 @@
 import { sessionOk } from "@/lib/auth"
 import { handle, json, jsonError, readBody } from "@/lib/http"
 import { isKind, isPart } from "@/lib/lift"
-import { removeExercise, saveExercise } from "@/lib/lift-store"
+import { removeExercise, saveExercise, saveFavorite } from "@/lib/lift-store"
 import { isId } from "@/lib/validate"
 
 export const runtime = "nodejs"
@@ -16,7 +16,12 @@ export function PATCH(req: Request, ctx: Ctx) {
     if (!isId(id)) return jsonError(404, "not_found", "找不到這個動作")
     const body = await readBody(req)
     if (!body.ok || !body.value || typeof body.value !== "object") return jsonError(400, "invalid_body", "請給 JSON 物件")
-    const o = body.value as { name?: unknown; part?: unknown; kind?: unknown }
+    const o = body.value as { name?: unknown; part?: unknown; kind?: unknown; favorite?: unknown }
+    if (typeof o.favorite === "boolean" && o.name == null) {
+      const saved = await saveFavorite(id, o.favorite)
+      if (!saved.ok) return jsonError(404, "not_found", saved.detail)
+      return json(saved.data)
+    }
     if (typeof o.name !== "string" || !isPart(o.part) || !isKind(o.kind)) {
       return jsonError(400, "invalid_body", "請給名稱、部位和類型")
     }

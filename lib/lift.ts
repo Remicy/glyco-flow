@@ -159,6 +159,7 @@ export type Exercise = {
   name: string
   part: BodyPart
   kind: Intensity
+  favorite: boolean
   position: number
   createdAt: string
 }
@@ -185,7 +186,7 @@ export type LiftFile = {
 }
 
 export type GearView = { id: string; kg: number }
-export type ExerciseView = { id: string; name: string; part: BodyPart; kind: Intensity }
+export type ExerciseView = { id: string; name: string; part: BodyPart; kind: Intensity; favorite: boolean }
 export type SetView = {
   id: string
   strength: string
@@ -202,6 +203,7 @@ export type EntryView = {
   name: string
   part: BodyPart
   kind: Intensity
+  favorite: boolean
   sets: SetView[]
 }
 export type LogView = { mode: "today" | "recent" | "day"; day: string; label: string; entries: EntryView[] }
@@ -232,6 +234,7 @@ export type HistoryEntry = {
   name: string
   part: BodyPart
   kind: Intensity
+  favorite: boolean
   lines: string[]
   sets: SetView[]
 }
@@ -252,6 +255,7 @@ export type HistoryExercise = {
   lastLabel: string | null
   lastStrength: string | null
   lastDetail: string | null
+  favorite: boolean
 }
 export type HistoryView = {
   stats: { week: WindowStats; month: WindowStats }
@@ -326,6 +330,7 @@ export function defaultLiftFile(newId: () => string): LiftFile {
       part: item.part,
       kind: item.kind,
       position,
+      favorite: true,
       createdAt: now,
     })),
     days: [],
@@ -342,9 +347,13 @@ function withRepsUnit(set: LiftSet): LiftSet {
 export function normalizeLiftFile(raw: unknown, newId: () => string): { file: LiftFile; changed: boolean } {
   if (!isLiftFile(raw)) return { file: defaultLiftFile(newId), changed: true }
   const needsUnits = raw.sets.some((set) => asRepsUnit(set.repsUnit) !== set.repsUnit)
-  if (raw.seeded && !needsUnits) return { file: raw, changed: false }
+  const needsFavorite = raw.exercises.some((exercise) => typeof exercise.favorite !== "boolean")
+  if (raw.seeded && !needsUnits && !needsFavorite) return { file: raw, changed: false }
   const next = structuredClone(raw)
   next.sets = next.sets.map(withRepsUnit)
+  next.exercises = next.exercises.map((exercise) =>
+    typeof exercise.favorite === "boolean" ? exercise : { ...exercise, favorite: true },
+  )
   if (!next.seeded) {
     const seeded = defaultLiftFile(newId)
     if (next.bars.length === 0) next.bars = seeded.bars
@@ -390,7 +399,7 @@ export function exerciseList(items: Exercise[]): ExerciseView[] {
   const order: Record<BodyPart, number> = { upper: 0, lower: 1, full: 2 }
   return [...items]
     .sort((a, b) => order[a.part] - order[b.part] || a.position - b.position || a.name.localeCompare(b.name, "zh-Hant"))
-    .map((item) => ({ id: item.id, name: item.name, part: item.part, kind: item.kind }))
+    .map((item) => ({ id: item.id, name: item.name, part: item.part, kind: item.kind, favorite: item.favorite === true }))
 }
 
 function setsOf(data: LiftFile, entryId: string): LiftSet[] {
@@ -439,6 +448,7 @@ function entryView(data: LiftFile, entry: LiftEntry): EntryView | null {
     name: exercise.name,
     part: exercise.part,
     kind: exercise.kind,
+    favorite: exercise.favorite === true,
     sets: setsOf(data, entry.id).map((set) => toSetView(set, exercise.kind)),
   }
 }
@@ -524,6 +534,7 @@ export function buildHistory(data: LiftFile, now = new Date()): HistoryView {
         name: entry.name,
         part: entry.part,
         kind: entry.kind,
+        favorite: entry.favorite,
         lines: entry.sets.map((set) => set.line),
         sets: entry.sets,
       })),
@@ -670,7 +681,13 @@ export function buildExerciseHistory(data: LiftFile, exerciseId: string, now = n
         })
       : []
   return {
-    exercise: { id: exercise.id, name: exercise.name, part: exercise.part, kind: exercise.kind },
+    exercise: {
+      id: exercise.id,
+      name: exercise.name,
+      part: exercise.part,
+      kind: exercise.kind,
+      favorite: exercise.favorite === true,
+    },
     chart: {
       toggle: exercise.kind === "weight" && countUnit === "下",
       weight,
@@ -755,7 +772,7 @@ export function addExercise(
   const next = clone(data)
   if (next.exercises.length >= 80) return { ok: false, detail: "動作最多 80 個" }
   const position = next.exercises.reduce((max, item) => Math.max(max, item.position), -1) + 1
-  next.exercises.push({ id: newId(), name, part, kind, position, createdAt: now.toISOString() })
+  next.exercises.push({ id: newId(), name, part, kind, favorite: false, position, createdAt: now.toISOString() })
   return { ok: true, data: next }
 }
 
@@ -775,6 +792,14 @@ export function updateExercise(
   item.name = name
   item.part = part
   item.kind = kind
+  return { ok: true, data: next }
+}
+
+export function setExerciseFavorite(data: LiftFile, id: string, favorite: boolean): LiftResult<LiftFile> {
+  const next = clone(data)
+  const item = next.exercises.find((exercise) => exercise.id === id)
+  if (!item) return { ok: false, detail: "找不到這個動作" }
+  item.favorite = favorite
   return { ok: true, data: next }
 }
 
@@ -900,7 +925,13 @@ export function recordEntry(
   return { ok: true, data: next }
 }
 
-export function replaceEntry(data: LiftFile, entryId: string, sets: SetInput[], newId: () => string): LiftResult<LiftFile> {
+export function replaceEntry(
+  data: LiftFile,
+  entryId: string,
+  sets: SetInput[],
+  newId: () => string,
+  move?: { day: string; now: Date },
+): LiftResult<LiftFile> {
   const entry = data.entries.find((item) => item.id === entryId)
   if (!entry) return { ok: false, detail: "找不到這筆紀錄" }
   const exercise = exerciseOf(data, entry.exerciseId)
@@ -908,8 +939,31 @@ export function replaceEntry(data: LiftFile, entryId: string, sets: SetInput[], 
   const checked = readSetInputs(sets, exercise.kind)
   if (!checked.ok) return checked
   const next = clone(data)
+  const current = next.entries.find((item) => item.id === entryId)
+  if (!current) return { ok: false, detail: "找不到這筆紀錄" }
+  if (move) {
+    const problem = checkDay(move.day, move.now)
+    if (problem) return { ok: false, detail: problem }
+    const source = next.days.find((item) => item.id === current.dayId)
+    if (!source || source.day !== move.day) {
+      let target = next.days.find((item) => item.day === move.day)
+      if (!target) {
+        target = { id: newId(), day: move.day, createdAt: move.now.toISOString() }
+        next.days.push(target)
+      }
+      if (current.dayId !== target.id && entriesOf(next, target.id).length >= 40) {
+        return { ok: false, detail: "一天最多 40 個動作" }
+      }
+      if (current.dayId !== target.id) {
+        current.dayId = target.id
+        current.position =
+          next.entries.filter((item) => item.dayId === target.id && item.id !== current.id).reduce((max, item) => Math.max(max, item.position), -1) + 1
+      }
+    }
+  }
   next.sets = next.sets.filter((set) => set.entryId !== entryId)
   checked.data.forEach((set, index) => next.sets.push(makeSet(newId(), entryId, index, set)))
+  dropEmptyDays(next)
   return { ok: true, data: next }
 }
 

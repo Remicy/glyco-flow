@@ -15,9 +15,10 @@ export function PATCH(req: Request, ctx: Ctx) {
     if (!isId(id)) return jsonError(404, "not_found", "找不到這筆紀錄")
     const body = await readBody(req)
     if (!body.ok || !body.value || typeof body.value !== "object") return jsonError(400, "invalid_body", "請給 JSON 物件")
-    const sets = (body.value as { sets?: unknown }).sets
+    const payload = body.value as { sets?: unknown; day?: unknown }
+    if (payload.day != null && typeof payload.day !== "string") return jsonError(400, "invalid_body", "日期不對")
     const day = new URL(req.url).searchParams.get("day") ?? undefined
-    const saved = await saveEntry(id, sets, day)
+    const saved = await saveEntry(id, payload.sets, day, typeof payload.day === "string" ? payload.day : undefined)
     if (!saved.ok) return jsonError(400, "invalid_body", saved.detail)
     return json(saved.data)
   })
