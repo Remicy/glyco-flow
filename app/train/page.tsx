@@ -349,9 +349,10 @@ function LogList({
       {board.log.entries.map((entry) => (
         <article className={`lift-card part-${entry.part}`} key={entry.id}>
           <div className="lift-head">
-            <FavoriteStar name={entry.name} on={entry.favorite} onToggle={() => void toggleFavorite(entry.exerciseId, entry.favorite)} />
-            <div className="card-id">
-              <h3>{entry.name}</h3>
+            <div>
+              <h3>
+                <FavoriteStar name={entry.name} on={entry.favorite} onToggle={() => void toggleFavorite(entry.exerciseId, entry.favorite)} />{entry.name}
+              </h3>
               <p className="part-label">
                 {PART_LABEL[entry.part]}・{KIND_LABEL[entry.kind]}
               </p>

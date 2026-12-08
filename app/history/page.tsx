@@ -157,37 +157,44 @@ export default function HistoryPage() {
               <div className="move-grid">
                 {history.exercises.map((exercise) => (
                   <article key={exercise.id} className={`move-card part-${exercise.part}`}>
-                    <div className="move-top">
+                    <div className="entry-actions move-tools">
+                      <button
+                        type="button"
+                        className="icon-act"
+                        aria-label={`修改${exercise.name}`}
+                        title="修改"
+                        onClick={() => setMeta(exercise)}
+                      >
+                        <SquarePen size={18} strokeWidth={1.8} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-act"
+                        aria-label={`刪除${exercise.name}`}
+                        title="刪除"
+                        onClick={() => setDrop(exercise)}
+                      >
+                        <Trash2 size={18} strokeWidth={1.8} />
+                      </button>
+                    </div>
+                    <h3 className="move-title">
                       <FavoriteStar
                         name={exercise.name}
                         on={exercise.favorite}
                         onToggle={() => void toggleFavorite(exercise.id, exercise.favorite)}
-                      />
-                      <button type="button" className="move-open" onClick={() => setPopup(exercise.id)}>
-                        <strong>{exercise.name}</strong>
-                      </button>
-                      <div className="entry-actions">
-                        <button
-                          type="button"
-                          className="icon-act"
-                          aria-label={`修改${exercise.name}`}
-                          title="修改"
-                          onClick={() => setMeta(exercise)}
-                        >
-                          <SquarePen size={18} strokeWidth={1.8} />
-                        </button>
-                        <button
-                          type="button"
-                          className="icon-act"
-                          aria-label={`刪除${exercise.name}`}
-                          title="刪除"
-                          onClick={() => setDrop(exercise)}
-                        >
-                          <Trash2 size={18} strokeWidth={1.8} />
-                        </button>
-                      </div>
-                    </div>
-                    <button type="button" className="move-open move-meta" onClick={() => setPopup(exercise.id)}>
+                      /><span
+                        role="button"
+                        tabIndex={0}
+                        className="move-open"
+                        onClick={() => setPopup(exercise.id)}
+                        onKeyDown={(event) => {
+                          if (event.key !== "Enter" && event.key !== " ") return
+                          event.preventDefault()
+                          setPopup(exercise.id)
+                        }}
+                      >{exercise.name}</span>
+                    </h3>
+                    <button type="button" className="move-open move-body" onClick={() => setPopup(exercise.id)}>
                       <span className="part-label">{PART_LABEL[exercise.part]}</span>
                       <span>{exercise.lastLabel ?? "還沒練過"}</span>
                       <span className="move-num">{exercise.lastStrength ?? "—"}</span>
@@ -332,10 +339,17 @@ function RecordCard({
   return (
     <article className={`history-card part-${part}`}>
       <div className="lift-head">
-        <FavoriteStar name={starName} on={favorite} onToggle={onFavorite} />
-        <div className="card-id">
-          {subtitle && <p className="gear-title">{subtitle}</p>}
-          {title && <h3>{title}</h3>}
+        <div>
+          {subtitle && (
+            <p className="gear-title">
+              {!title && <FavoriteStar name={starName} on={favorite} onToggle={onFavorite} />}{subtitle}
+            </p>
+          )}
+          {title && (
+            <h3>
+              <FavoriteStar name={starName} on={favorite} onToggle={onFavorite} />{title}
+            </h3>
+          )}
         </div>
         <div className="entry-actions">
           <button type="button" className="icon-act" aria-label="修改" title="修改" onClick={onEdit}>

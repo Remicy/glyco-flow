@@ -6,7 +6,7 @@ export function FavoriteStar({ name, on, onToggle }: { name: string; on: boolean
   return (
     <button
       type="button"
-      className={on ? "icon-act star on" : "icon-act star"}
+      className={on ? "fav-star on" : "fav-star"}
       aria-pressed={on}
       aria-label={on ? `取消常用，${name}` : `設為常用，${name}`}
       onClick={(event) => {
@@ -15,7 +15,7 @@ export function FavoriteStar({ name, on, onToggle }: { name: string; on: boolean
         onToggle()
       }}
     >
-      <Star size={18} strokeWidth={1.8} fill={on ? "currentColor" : "none"} />
+      <Star strokeWidth={1.8} fill={on ? "currentColor" : "none"} />
     </button>
   )
 }
