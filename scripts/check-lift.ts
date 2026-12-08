@@ -7,11 +7,13 @@ import {
   buildExerciseHistory,
   buildHistory,
   defaultLiftFile,
+  deleteDay,
   deleteExercise,
   asRepsUnit,
   detailFormula,
   detailTotal,
   formatDetailLoad,
+  formatLastStrength,
   formatSetLine,
   normalizeLiftFile,
   parseAmount,
@@ -59,6 +61,12 @@ assert(formatSetLine({ strength: "  ", unit: null, reps: 12, repsUnit: "秒" }, 
 assert(formatSetLine({ strength: "無", unit: null, reps: 3, repsUnit: "分" }, "other") === "3 分", "minutes keep their suffix")
 assert(formatSetLine({ strength: "紅", unit: null, reps: 8, repsUnit: "下" }, "other") === "紅 × 8 下", "named other strength stays")
 assert(formatSetLine({ strength: "60", unit: "kg", reps: 5, repsUnit: "下" }, "weight") === "60 kg × 5 下", "weight lines keep the unit")
+assert(formatLastStrength({ strength: "彈力帶", unit: null, reps: 12, repsUnit: "下" }, "other") === "彈力帶 · 12 下", "other last line joins reps with a dot")
+assert(formatLastStrength({ strength: "彈力帶", unit: null, reps: 30, repsUnit: "秒" }, "other") === "彈力帶 · 30 秒", "other last line keeps seconds")
+assert(formatLastStrength({ strength: "彈力帶", unit: null, reps: 2, repsUnit: "分" }, "other") === "彈力帶 · 2 分", "other last line keeps minutes")
+assert(formatLastStrength({ strength: "無", unit: null, reps: 12, repsUnit: "下" }, "other") === "12 下", "other last line drops 無")
+assert(formatLastStrength({ strength: "  ", unit: null, reps: 12, repsUnit: "下" }, "other") === "12 下", "other last line drops a blank strength")
+assert(formatLastStrength({ strength: "48", unit: "kg", reps: 10, repsUnit: "下" }, "weight") === "48 kg · 10 下", "weight last line joins reps with a dot")
 assert(setVolumeKg({ strength: "20", unit: "kg", reps: 5, repsUnit: "分" }, "weight") === 0, "minutes are left out of volume")
 assert(asRepsUnit("分") === "分" && asRepsUnit("次") === "下", "only 下, 秒, and 分 survive")
 
@@ -138,7 +146,7 @@ const detailed = beforeToday.log.entries.find((entry) => entry.exerciseId === sq
 assert(detailed?.detailLine === "20 kg 空槓 + ( 10 kg + 10 kg + 2.3 kg ) x 2", "a saved detail renders under the set")
 const detailCard = buildHistory(data, at("2026-12-06")).exercises.find((item) => item.id === squat.id)
 assert(
-  detailCard?.lastStrength === "64.6 kg" && detailCard.lastDetail === "20 kg 空槓 + ( 10 kg + 10 kg + 2.3 kg ) x 2",
+  detailCard?.lastStrength === "64.6 kg · 8 下" && detailCard.lastDetail === "20 kg 空槓 + ( 10 kg + 10 kg + 2.3 kg ) x 2",
   "the move card uses the last set's plate load",
 )
 assert(buildHistory(data, at("2026-12-06")).exercises.find((item) => item.id === climber.id)?.lastDetail == null, "a set without detail adds nothing")
@@ -162,13 +170,22 @@ assert(history.stats.week.sets.lower === 4 && history.stats.week.sets.full === 1
 assert(history.days[0]?.label === "今天" && history.days[0].count === 1, "training days are newest first")
 const squatCard = history.exercises.find((item) => item.id === squat.id)
 const climberCard = history.exercises.find((item) => item.id === climber.id)
-assert(squatCard?.lastDay === "2026-12-07" && squatCard.lastStrength === "70 kg" && squatCard.lastDetail == null, "last strength uses the latest set")
+assert(squatCard?.lastDay === "2026-12-07" && squatCard.lastStrength === "70 kg · 3 下" && squatCard.lastDetail == null, "last strength uses the latest set")
+assert(climberCard?.lastStrength === "12 下", "other with no strength shows the reps")
 assert(climberCard && squatCard && history.exercises.indexOf(squatCard) < history.exercises.indexOf(climberCard), "newer training sorts first")
 
 const unused = addExercise(data, "還沒練", "upper", "other", at("2026-12-07"), id)
 if (!unused.ok) throw new Error(unused.detail)
 const sorted = buildHistory(unused.data, at("2026-12-07"))
 assert(sorted.exercises.at(-1)?.name === "還沒練", "never-done exercises sort last")
+const dayGone = deleteDay(data, "2026-12-06")
+if (!dayGone.ok) throw new Error(dayGone.detail)
+assert(!dayGone.data.days.some((item) => item.day === "2026-12-06"), "deleting a day removes that day")
+assert(dayGone.data.days.some((item) => item.day === "2026-12-07"), "deleting a day leaves the other days")
+assert(dayGone.data.exercises.some((item) => item.id === squat.id) && dayGone.data.exercises.some((item) => item.id === climber.id), "deleting a day keeps the exercises")
+assert(!dayGone.data.entries.some((entry) => data.days.find((item) => item.id === entry.dayId)?.day === "2026-12-06"), "deleting a day removes its entries")
+const missingDay = deleteDay(dayGone.data, "2026-12-06")
+assert(!missingDay.ok, "deleting a missing day does nothing")
 
 for (let n = 0; n < 21; n += 1) {
   const day = `2026-10-${String(n + 1).padStart(2, "0")}`

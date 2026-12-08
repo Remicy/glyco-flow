@@ -12,6 +12,7 @@ import {
   catalogOf,
   checkDay,
   checkRange,
+  deleteDay,
   deleteEntry,
   deleteExercise,
   deleteGear,
@@ -445,6 +446,12 @@ export async function saveEntry(entryId: string, sets: unknown, day?: string, mo
     if (!parsed.ok) return parsed
     return replaceEntry(data, entryId, parsed.data, newId, moveDay ? { day: moveDay, now } : undefined)
   }, (data) => buildBoard(data, now, target))
+}
+
+export async function removeDay(day: string): Promise<LiftResult<{ ok: true }>> {
+  const problem = checkDay(day, new Date())
+  if (problem) return { ok: false, detail: problem }
+  return edit((data) => deleteDay(data, day), () => ({ ok: true }))
 }
 
 export async function removeEntry(entryId: string, day?: string): Promise<LiftResult<Board>> {

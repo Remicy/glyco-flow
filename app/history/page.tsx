@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { ArrowLeft, Check, Ellipsis, History, SquarePen, Trash2, X } from "lucide-react"
+import { ArrowLeft, Check, Ellipsis, History, Plus, SquarePen, Trash2, X } from "lucide-react"
 import { FavoriteStar } from "@/components/favorite-star"
 import { LiftChart } from "@/components/lift-chart"
 import { PageHeader } from "@/components/page-header"
@@ -18,6 +18,7 @@ import {
   type BodyPart,
   type Catalog,
   type ExerciseHistory,
+  type ExerciseView,
   type HistoryExercise,
   type HistoryView,
   type Intensity,
@@ -40,8 +41,10 @@ export default function HistoryPage() {
   const [popup, setPopup] = useState<string | null>(null)
   const [version, setVersion] = useState(0)
   const [edit, setEdit] = useState<EditTarget | null>(null)
-  const [meta, setMeta] = useState<HistoryExercise | null>(null)
-  const [drop, setDrop] = useState<HistoryExercise | null>(null)
+  const [meta, setMeta] = useState<ExerciseView | null>(null)
+  const [drop, setDrop] = useState<{ id: string; name: string } | null>(null)
+  const [dropDay, setDropDay] = useState<string | null>(null)
+  const [composer, setComposer] = useState<{ exercise?: ExerciseView; day?: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   async function reload() {
@@ -79,12 +82,28 @@ export default function HistoryPage() {
     }
   }
 
-  async function removeExercise(exercise: HistoryExercise) {
+  async function removeExercise(exercise: { id: string }) {
     setError(null)
     try {
       await api(`/api/training/exercises/${exercise.id}`, { method: "DELETE" })
       setDrop(null)
-      if (popup === exercise.id) setPopup(null)
+      if (popup === exercise.id) {
+        setPopup(null)
+        setSeg("moves")
+      }
+      await reload()
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return
+      setError(err instanceof ApiError ? err.detail : "沒有刪掉")
+    }
+  }
+
+  async function removeDay(dayKey: string) {
+    setError(null)
+    try {
+      await api(`/api/training/days/${dayKey}`, { method: "DELETE" })
+      setDropDay(null)
+      setOpenDay(null)
       await reload()
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return
@@ -156,12 +175,7 @@ export default function HistoryPage() {
             {seg === "moves" && (
               <div className="move-grid">
                 {history.exercises.map((exercise) => (
-                  <article key={exercise.id} className={`move-card part-${exercise.part}`}>
-                    <MoveMore
-                      name={exercise.name}
-                      onEdit={() => setMeta(exercise)}
-                      onDelete={() => setDrop(exercise)}
-                    />
+                  <article key={exercise.id} className={`move-card part-${exercise.part}`} onClick={() => setPopup(exercise.id)}>
                     <h3 className="move-title">
                       <FavoriteStar
                         name={exercise.name}
@@ -200,6 +214,9 @@ export default function HistoryPage() {
                 <ArrowLeft size={22} strokeWidth={1.8} />
               </button>
               <h1>{day.label}</h1>
+              <HeadMenu
+                items={[{ label: "刪除", danger: true, onSelect: () => setDropDay(day.day) }]}
+              />
             </div>
             <p className="fine">{day.count} 個動作</p>
             {day.exercises.map((exercise) => (
@@ -215,6 +232,9 @@ export default function HistoryPage() {
               />
             ))}
           </div>
+          <button type="button" className="fab" aria-label="新增紀錄" onClick={() => setComposer({ day: day.day })}>
+            <Plus size={26} strokeWidth={2.2} />
+          </button>
         </div>
       )}
       {popup && (
@@ -226,6 +246,9 @@ export default function HistoryPage() {
           onFavorite={(id, on) => void toggleFavorite(id, on)}
           onEdit={setEdit}
           onDelete={(id) => void remove(id)}
+          onEditExercise={(exercise) => setMeta(exercise)}
+          onDeleteExercise={(exercise) => setDrop(exercise)}
+          onAdd={(exercise) => setComposer({ exercise })}
         />
       )}
       {meta && (
@@ -234,6 +257,35 @@ export default function HistoryPage() {
           onClose={() => setMeta(null)}
           onSaved={() => {
             setMeta(null)
+            void reload()
+          }}
+        />
+      )}
+      {dropDay && (
+        <div className="backdrop over" role="dialog" aria-modal="true" aria-label="刪除這一天">
+          <div className="sheet">
+            <div className="grab" />
+            <h2>刪除這一天</h2>
+            <p className="confirm-copy">會刪掉這一天的全部訓練紀錄，而且不能復原。</p>
+            <div className="sheet-actions">
+              <button type="button" className="btn ghost" onClick={() => setDropDay(null)}>
+                取消
+              </button>
+              <button type="button" className="btn solid warn" onClick={() => void removeDay(dropDay)}>
+                刪除
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {composer && (
+        <RecordSheet
+          exercise={composer.exercise}
+          day={composer.day}
+          choices={history?.exercises ?? []}
+          onClose={() => setComposer(null)}
+          onSaved={() => {
+            setComposer(null)
             void reload()
           }}
         />
@@ -300,7 +352,7 @@ function StatCard({ title, stats }: { title: string; stats: HistoryView["stats"]
   )
 }
 
-function MoveMore({ name, onEdit, onDelete }: { name: string; onEdit: () => void; onDelete: () => void }) {
+function HeadMenu({ items }: { items: { label: string; danger?: boolean; onSelect: () => void }[] }) {
   const [open, setOpen] = useState(false)
   const [box, setBox] = useState<{ top: number; left: number } | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -329,7 +381,7 @@ function MoveMore({ name, onEdit, onDelete }: { name: string; onEdit: () => void
     if (!button) return
     const rect = button.getBoundingClientRect()
     const width = 128
-    const height = 96
+    const height = 12 + items.length * 44
     const margin = 8
     const bottomLimit = window.innerHeight - 72
     let left = rect.right - width
@@ -340,7 +392,7 @@ function MoveMore({ name, onEdit, onDelete }: { name: string; onEdit: () => void
   }
 
   return (
-    <div className="move-tools" ref={rootRef}>
+    <div className="head-menu" ref={rootRef}>
       <button
         type="button"
         className="move-more"
@@ -360,27 +412,20 @@ function MoveMore({ name, onEdit, onDelete }: { name: string; onEdit: () => void
       </button>
       {open && box && (
         <div className="move-menu" role="menu" style={{ top: box.top, left: box.left }}>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setOpen(false)
-              onEdit()
-            }}
-          >
-            編輯
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="danger"
-            onClick={() => {
-              setOpen(false)
-              onDelete()
-            }}
-          >
-            刪除
-          </button>
+          {items.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              role="menuitem"
+              className={item.danger ? "danger" : undefined}
+              onClick={() => {
+                setOpen(false)
+                item.onSelect()
+              }}
+            >
+              {item.label}
+            </button>
+          ))}
         </div>
       )}
     </div>
@@ -460,6 +505,9 @@ function ExercisePopup({
   onFavorite,
   onEdit,
   onDelete,
+  onEditExercise,
+  onDeleteExercise,
+  onAdd,
 }: {
   id: string
   version: number
@@ -468,6 +516,9 @@ function ExercisePopup({
   onFavorite: (id: string, on: boolean) => void
   onEdit: (target: EditTarget) => void
   onDelete: (id: string) => void
+  onEditExercise: (exercise: ExerciseView) => void
+  onDeleteExercise: (exercise: { id: string; name: string }) => void
+  onAdd: (exercise: ExerciseView) => void
 }) {
   const [history, setHistory] = useState<ExerciseHistory | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -489,6 +540,14 @@ function ExercisePopup({
             <ArrowLeft size={22} strokeWidth={1.8} />
           </button>
           <h1>{history?.exercise.name ?? "動作"}</h1>
+          {history && (
+            <HeadMenu
+              items={[
+                { label: "編輯", onSelect: () => onEditExercise(history.exercise) },
+                { label: "刪除", danger: true, onSelect: () => onDeleteExercise(history.exercise) },
+              ]}
+            />
+          )}
         </div>
         {error && <p className="form-error">{error}</p>}
         {!history && !error && <p className="fine">載入中…</p>}
@@ -524,6 +583,11 @@ function ExercisePopup({
           </>
         )}
       </div>
+      {history && (
+        <button type="button" className="fab" aria-label="新增紀錄" onClick={() => onAdd(history.exercise)}>
+          <Plus size={26} strokeWidth={2.2} />
+        </button>
+      )}
     </div>
   )
 }
@@ -684,7 +748,7 @@ function ExerciseMetaSheet({
   onClose,
   onSaved,
 }: {
-  exercise: HistoryExercise
+  exercise: ExerciseView
   onClose: () => void
   onSaved: () => void
 }) {
@@ -750,6 +814,232 @@ function ExerciseMetaSheet({
           </button>
           <button type="button" className="icon-act" aria-label={busy ? "寫入中" : "儲存"} title="儲存" disabled={busy} onClick={() => void save()}>
             <Check size={18} strokeWidth={1.8} />
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function RecordSheet({
+  exercise,
+  day,
+  choices,
+  onClose,
+  onSaved,
+}: {
+  exercise?: ExerciseView
+  day?: string
+  choices: HistoryExercise[]
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const today = taipeiToday()
+  const fixedDay = day != null
+  const [when, setWhen] = useState(fixedDay ? day : today)
+  const [options, setOptions] = useState<ExerciseView[]>(choices)
+  const [pick, setPick] = useState(exercise?.id ?? "")
+  const [newName, setNewName] = useState("")
+  const [newPart, setNewPart] = useState<BodyPart>("upper")
+  const [newKind, setNewKind] = useState<Intensity>("other")
+  const [rows, setRows] = useState<Row[]>([])
+  const [bars, setBars] = useState<{ kg: number }[]>([])
+  const [plates, setPlates] = useState<{ kg: number }[]>([])
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [ready, setReady] = useState(false)
+  const keys = useRef(0)
+
+  function nextKey() {
+    keys.current += 1
+    return `add-${keys.current}`
+  }
+
+  useEffect(() => {
+    api<Catalog>("/api/training/catalog")
+      .then((catalog) => {
+        setBars(catalog.bars)
+        setPlates(catalog.plates)
+        setRows([rowFrom(null, catalog.plates, nextKey())])
+        setReady(true)
+      })
+      .catch((err: unknown) => {
+        if (err instanceof ApiError && err.status === 401) return
+        setError(err instanceof ApiError ? err.detail : "讀不到槓片清單")
+      })
+  }, [])
+
+  const chosen = exercise ?? options.find((item) => item.id === pick) ?? null
+
+  function choose(value: string) {
+    setPick(value)
+    setError(null)
+    if (!value || value === "new") {
+      setRows([])
+      return
+    }
+    setRows([rowFrom(null, plates, nextKey())])
+  }
+
+  async function createMove() {
+    const name = newName.trim()
+    if (!name) {
+      setError("請輸入動作名稱")
+      return
+    }
+    setBusy(true)
+    try {
+      const saved = await api<{ catalog: Catalog; id: string }>("/api/training/exercises", {
+        method: "POST",
+        body: JSON.stringify({ name, part: newPart, kind: newKind }),
+      })
+      setOptions(saved.catalog.exercises)
+      setPick(saved.id)
+      setRows([rowFrom(null, plates, nextKey())])
+      setNewName("")
+      setError(null)
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return
+      setError(err instanceof ApiError ? err.detail : "沒有加入")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function save() {
+    if (!chosen) {
+      setError("請選擇動作")
+      return
+    }
+    const sets = rowsToSets(rows, chosen.kind)
+    if (!sets.ok) {
+      setError(sets.detail)
+      return
+    }
+    if (!when) {
+      setError("請選擇日期")
+      return
+    }
+    if (when > today) {
+      setError("不能記錄未來的日期")
+      return
+    }
+    setBusy(true)
+    try {
+      await api("/api/training/entries", {
+        method: "POST",
+        body: JSON.stringify({ exerciseId: chosen.id, sets: sets.sets, day: when }),
+      })
+      onSaved()
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return
+      setError(err instanceof ApiError ? err.detail : "沒有寫入")
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="backdrop over" role="dialog" aria-modal="true" aria-label={exercise ? `新增${exercise.name}` : "新增紀錄"}>
+      <div className="sheet">
+        <div className="grab" />
+        <h2>{exercise ? `新增${exercise.name}` : "新增紀錄"}</h2>
+        {error && <p className="form-error">{error}</p>}
+        {!ready && <p className="fine">載入中…</p>}
+        {ready && (
+          <>
+            {!fixedDay && (
+              <label className="field">
+                日期
+                <input
+                  type="date"
+                  aria-label="紀錄日期"
+                  value={when}
+                  max={today}
+                  onChange={(event) => {
+                    const value = event.target.value
+                    if (!value) return
+                    if (value > today) {
+                      setError("不能記錄未來的日期")
+                      return
+                    }
+                    setError(null)
+                    setWhen(value)
+                  }}
+                />
+              </label>
+            )}
+            {!exercise && (
+              <label className="field">
+                動作
+                <select aria-label="動作" value={pick} onChange={(event) => choose(event.target.value)}>
+                  <option value="">選擇動作</option>
+                  {PARTS.map((part) => {
+                    const items = options.filter((item) => item.part === part && (item.favorite || item.id === pick))
+                    if (items.length === 0) return null
+                    return (
+                      <optgroup key={part} label={PART_LABEL[part]}>
+                        {items.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )
+                  })}
+                  <option value="new">新增動作…</option>
+                </select>
+              </label>
+            )}
+            {pick === "new" && (
+              <div className="new-move">
+                <input value={newName} placeholder="動作名稱" aria-label="新動作名稱" onChange={(event) => setNewName(event.target.value)} />
+                <div className="ex-meta">
+                  <select aria-label="部位" value={newPart} onChange={(event) => setNewPart(event.target.value as BodyPart)}>
+                    {PARTS.map((part) => (
+                      <option key={part} value={part}>
+                        {PART_LABEL[part]}
+                      </option>
+                    ))}
+                  </select>
+                  <select aria-label="類型" value={newKind} onChange={(event) => setNewKind(event.target.value as Intensity)}>
+                    {KINDS.map((kind) => (
+                      <option key={kind} value={kind}>
+                        {KIND_LABEL[kind]}
+                      </option>
+                    ))}
+                  </select>
+                  <button type="button" className="icon-act" aria-label="加入" title="加入" disabled={busy} onClick={() => void createMove()}>
+                    <Plus size={18} strokeWidth={1.8} />
+                  </button>
+                </div>
+              </div>
+            )}
+            {chosen && (
+              <>
+                <p className={`part-label kind-line part-${chosen.part}`}>
+                  {PART_LABEL[chosen.part]}・{KIND_LABEL[chosen.kind]}
+                </p>
+                <SetEditor
+                  kind={chosen.kind}
+                  rows={rows}
+                  bars={bars}
+                  plates={plates}
+                  onChange={setRows}
+                  onAdd={() => {
+                    const last = rows[rows.length - 1]
+                    setRows([...rows, last ? copyRow(last, nextKey()) : rowFrom(null, plates, nextKey())])
+                  }}
+                />
+              </>
+            )}
+          </>
+        )}
+        <div className="sheet-actions">
+          <button type="button" className="btn ghost" onClick={onClose}>
+            取消
+          </button>
+          <button type="button" className="btn solid" disabled={busy || !chosen || rows.length === 0} onClick={() => void save()}>
+            {busy ? "寫入中…" : "記錄這個動作"}
           </button>
         </div>
       </div>

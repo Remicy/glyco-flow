@@ -142,15 +142,21 @@ export function formatSetLine(
 }
 
 export function formatLastStrength(
-  set: { strength: string; unit: WeightUnit | null },
+  set: { strength: string; unit: WeightUnit | null; reps: number | null; repsUnit?: RepsUnit | null },
   kind: Intensity,
 ): string {
   const text = set.strength.trim()
-  if (!text) return "—"
-  if (kind === "weight" && parseAmount(text) != null && set.unit) {
-    return `${text} ${set.unit === "lbs" ? "lbs" : "kg"}`
+  const reps = repsLabel(set.repsUnit)
+  if (kind === "other") {
+    const bare = text === "" || text === "無"
+    if (set.reps == null) return bare ? "—" : text
+    if (bare) return `${set.reps} ${reps}`
+    return `${text} · ${set.reps} ${reps}`
   }
-  return text
+  let strength = text || "—"
+  if (text && parseAmount(text) != null && set.unit) strength = `${text} ${set.unit === "lbs" ? "lbs" : "kg"}`
+  if (set.reps == null) return strength
+  return `${strength} · ${set.reps} ${reps}`
 }
 
 export type GearItem = { id: string; kg: number; position: number }
@@ -972,6 +978,17 @@ export function deleteEntry(data: LiftFile, entryId: string): LiftResult<LiftFil
   if (!next.entries.some((entry) => entry.id === entryId)) return { ok: false, detail: "找不到這筆紀錄" }
   next.entries = next.entries.filter((entry) => entry.id !== entryId)
   next.sets = next.sets.filter((set) => set.entryId !== entryId)
+  dropEmptyDays(next)
+  return { ok: true, data: next }
+}
+
+export function deleteDay(data: LiftFile, day: string): LiftResult<LiftFile> {
+  const found = data.days.find((item) => item.day === day)
+  if (!found) return { ok: false, detail: "找不到這一天" }
+  const next = clone(data)
+  const ids = new Set(next.entries.filter((entry) => entry.dayId === found.id).map((entry) => entry.id))
+  next.entries = next.entries.filter((entry) => entry.dayId !== found.id)
+  next.sets = next.sets.filter((set) => !ids.has(set.entryId))
   dropEmptyDays(next)
   return { ok: true, data: next }
 }
