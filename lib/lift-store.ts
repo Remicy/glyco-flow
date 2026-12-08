@@ -2,6 +2,7 @@ import { randomUUID } from "crypto"
 import {
   addExercise,
   addGear,
+  asRepsUnit,
   applyAssistantEntries,
   assistantExercises,
   buildAssistantLog,
@@ -145,7 +146,7 @@ function setFrom(row: SetRow): LiftSet {
     strength: row.strength == null ? "" : String(row.strength),
     unit: unitOf(row.unit),
     reps: reps == null ? null : Math.round(reps),
-    repsUnit: row.reps_unit === "秒" ? "秒" : "下",
+    repsUnit: asRepsUnit(row.reps_unit),
     detail: parseDetail(row.detail),
   }
 }
@@ -275,7 +276,7 @@ function statements(before: LiftFile, after: LiftFile): Stmt[] {
       set.unit,
       set.reps,
       set.detail ? JSON.stringify(set.detail) : null,
-      set.repsUnit === "秒" ? "秒" : "下",
+      asRepsUnit(set.repsUnit),
     ]
     if (!prev) {
       stmts.push({

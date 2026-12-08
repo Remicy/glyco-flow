@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import { Trash2 } from "lucide-react"
 import {
+  asRepsUnit,
   detailTotal,
   formatKg,
   freshDetail,
@@ -37,7 +38,7 @@ export function rowFrom(set: RowSource | null, plates: { kg: number }[], key: st
     strength: set?.strength ?? "",
     reps: set?.reps == null ? "" : String(set.reps),
     unit: set?.unit === "lbs" ? "lbs" : "kg",
-    repsUnit: set?.repsUnit === "秒" ? "秒" : "下",
+    repsUnit: asRepsUnit(set?.repsUnit),
     detailOn: false,
     detail: set?.detail ? structuredClone(set.detail) : freshDetail(plates),
   }
@@ -62,7 +63,7 @@ export function rowsToSets(rows: Row[], kind: Intensity): { ok: true; sets: Draf
       strength: row.strength,
       unit: kind === "weight" ? (detailOn ? "kg" : row.unit) : null,
       reps,
-      repsUnit: row.repsUnit === "秒" ? "秒" : "下",
+      repsUnit: asRepsUnit(row.repsUnit),
       detail: detailOn
         ? { barKg: row.detail.barKg, rows: row.detail.rows.map((item) => ({ kg: item.kg, count: item.count })) }
         : null,
@@ -169,17 +170,17 @@ function SetRow({
         </span>
         <div className="reps-field">
           <input
-            aria-label={row.repsUnit === "秒" ? "秒數" : "次數"}
+            aria-label={repsField(row.repsUnit)}
             inputMode="numeric"
             value={row.reps}
-            placeholder={row.repsUnit === "秒" ? "秒數" : "次數"}
+            placeholder={repsField(row.repsUnit)}
             onChange={(event) => onChange({ ...row, reps: event.target.value })}
           />
           <button
             type="button"
             className="unit"
             aria-label="次數單位"
-            onClick={() => onChange({ ...row, repsUnit: row.repsUnit === "秒" ? "下" : "秒" })}
+            onClick={() => onChange({ ...row, repsUnit: nextRepsUnit(row.repsUnit, kind) })}
           >
             {row.repsUnit}
           </button>
@@ -252,6 +253,19 @@ function SetRow({
       )}
     </div>
   )
+}
+
+function repsField(unit: RepsUnit): string {
+  if (unit === "秒") return "秒數"
+  if (unit === "分") return "分鐘"
+  return "次數"
+}
+
+function nextRepsUnit(current: RepsUnit, kind: Intensity): RepsUnit {
+  if (kind === "weight") return current === "下" ? "秒" : "下"
+  if (current === "下") return "秒"
+  if (current === "秒") return "分"
+  return "下"
 }
 
 function PlateLine({

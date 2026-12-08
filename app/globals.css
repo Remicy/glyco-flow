@@ -851,6 +851,14 @@ a { color: inherit; }
 
 .set-lines { list-style: none; padding: 0; margin: 8px 0; }
 .set-lines li { font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 650; color: #e7e2d6; padding: 2px 0; }
+.set-detail {
+  display: block;
+  margin-top: 1px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+}
 
 .log-list { margin-top: 22px; }
 
@@ -860,6 +868,11 @@ a { color: inherit; }
   border-radius: 14px;
   background: rgba(62, 203, 255, 0.06);
   border-left: 3px solid rgba(62, 203, 255, 0.45);
+}
+.detail-panel:has(.plate-pick.custom) {
+  margin-left: 0;
+  padding-left: 8px;
+  padding-right: 8px;
 }
 .detail-label { color: var(--muted); font-size: 12px; font-weight: 700; margin: 2px 0 8px; }
 .chip-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
@@ -874,8 +887,23 @@ a { color: inherit; }
 .plate-row { margin-bottom: 8px; }
 .plate-pick { flex: 1; min-width: 0; display: flex; gap: 6px; }
 .plate-pick select { flex: 1; min-width: 0; }
-.plate-pick.custom select { flex: 0 0 96px; width: 96px; }
-.plate-pick.custom input { flex: 1; }
+.plate-row:has(.plate-pick.custom) {
+  display: grid;
+  grid-template-columns: auto minmax(4.5rem, 1fr) auto 36px;
+  gap: 2px;
+}
+.plate-pick.custom { display: contents; }
+.plate-pick.custom select {
+  width: 4.25rem;
+  min-width: 4.25rem;
+  padding-left: 6px;
+  padding-right: 18px;
+  background-position: right 2px center;
+}
+.plate-pick.custom input { width: auto; min-width: 4.5rem; }
+.plate-row:has(.plate-pick.custom) .stepper { gap: 2px; }
+.plate-row:has(.plate-pick.custom) .stepper button { width: 32px; min-width: 32px; }
+.plate-row:has(.plate-pick.custom) .stepper span { min-width: 1rem; }
 .plate-row select {
   min-height: 44px;
   border-radius: 12px;

@@ -35,7 +35,7 @@ npm start
 - `glyco_sessions`：登入工作階段（只存權杖的雜湊）
 - `glyco_lift_bars` / `glyco_lift_plates`：訓練詳細記錄用的空槓、槓片
 - `glyco_lift_exercises`：動作清單（名稱、上／下／全身、重量或其他）
-- `glyco_lift_days` / `glyco_lift_entries` / `glyco_lift_sets`：每天的訓練、當次做的動作、每一組的強度文字、單位、次數、次數單位（`下` 或 `秒`，預設 `下`）和詳細記錄。`glyco_lift_meta` 只記預設清單有沒有種過。
+- `glyco_lift_days` / `glyco_lift_entries` / `glyco_lift_sets`：每天的訓練、當次做的動作、每一組的強度文字、單位、次數、次數單位（`下`、`秒` 或 `分`，預設 `下`）和詳細記錄。`glyco_lift_meta` 只記預設清單有沒有種過。
 
 密碼用 scrypt 加鹽。登入後是 HttpOnly cookie `glyco_session`，30 天。改密碼會清掉所有工作階段。
 
@@ -164,7 +164,7 @@ curl -s -X PATCH "$BASE/api/meals/MEAL_ID" \
 
 給助手用，授權和餐點 API 相同：環境變數 `MEAL_API_KEY`，標頭 `Authorization: Bearer <MEAL_API_KEY>`。沒有另設一把鑰匙。請求若帶了 `Authorization`，就只認這把 Bearer；沒帶時，已登入的網站 cookie 也可以。
 
-日期是 `YYYY-MM-DD`，不能寫未來。重量類沒寫 `unit` 時當作 `kg`。沒寫 `repsUnit` 時當作 `下`。`5號` 這種不是純數字的強度會存下來，但不計入 `volumeKg`。次數單位是 `秒` 的組也不計入 `volumeKg`，仍然算一組。
+日期是 `YYYY-MM-DD`，不能寫未來。重量類沒寫 `unit` 時當作 `kg`。沒寫 `repsUnit` 時當作 `下`。`5號` 這種不是純數字的強度會存下來，但不計入 `volumeKg`。次數單位是 `秒` 或 `分` 的組也不計入 `volumeKg`，仍然算一組。
 
 ### 新增一筆或一批
 
@@ -195,7 +195,7 @@ curl -s -X POST "$BASE/api/training/log" \
 | `sets[].strength` | string | 任意文字，最多 80 字 |
 | `sets[].unit` | `"kg"`、`"lbs"` 或 `null` | 重量類可省略，省略當作 `kg`。其他類要是 `null` |
 | `sets[].reps` | number 或 `null` | 0 到 999 的整數，可省略 |
-| `sets[].repsUnit` | `"下"` 或 `"秒"`，可省略 | 省略當作 `下`。其他值是 `400` |
+| `sets[].repsUnit` | `"下"`、`"秒"` 或 `"分"`，可省略 | 省略當作 `下`。其他值是 `400`。`分` 給其他類用，點一下單位會在下、秒、分之間循環 |
 | `part` | `"上半身"`、`"下半身"`、`"全身"`，可省略 | 只有動作不存在時，要和 `type` 一起給 |
 | `type` | `"重量"`、`"其他"`，可省略 | 同上 |
 
@@ -233,7 +233,7 @@ curl -s "$BASE/api/training/log?from=2026-12-01&to=2026-12-07" \
 }
 ```
 
-`volumeKg` 是這一筆裡重量類、次數單位為 `下`、而且強度是純數字的組：公斤 × 次數。`lbs` 先乘 0.45359237。`秒`、非數字強度、其他類都是 0。讀取時每一組都帶 `repsUnit`。
+`volumeKg` 是這一筆裡重量類、次數單位為 `下`、而且強度是純數字的組：公斤 × 次數。`lbs` 先乘 0.45359237。`秒`、`分`、非數字強度、其他類都是 0。讀取時每一組都帶 `repsUnit`，存過的 `分` 會原樣回來。
 
 ### 動作清單
 

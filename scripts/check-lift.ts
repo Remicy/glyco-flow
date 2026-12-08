@@ -7,8 +7,11 @@ import {
   buildHistory,
   defaultLiftFile,
   deleteExercise,
+  asRepsUnit,
   detailFormula,
   detailTotal,
+  formatDetailLoad,
+  formatSetLine,
   normalizeLiftFile,
   parseAmount,
   readSetInputs,
@@ -37,6 +40,25 @@ assert(setVolumeKg({ strength: "20", unit: "kg", reps: 8 }, "other") === 0, "oth
 assert(setVolumeKg({ strength: "16", unit: "kg", reps: 20, repsUnit: "秒" }, "weight") === 0, "seconds are left out of volume")
 near(setVolumeKg({ strength: "16", unit: "kg", reps: 20, repsUnit: "下" }, "weight"), 320, "rep sets still count")
 near(detailTotal({ barKg: 0, rows: [{ kg: 16, count: 1 }] }), 32, "custom plate is doubled")
+assert(
+  formatDetailLoad({ barKg: 20, rows: [{ kg: 2.3, count: 1 }, { kg: 1.1, count: 2 }] }) ===
+    "20 kg 空槓 + ( 2.3 kg + 1.1 kg + 1.1 kg ) x 2",
+  "bar and plates expand in entered order",
+)
+assert(formatDetailLoad({ barKg: 0, rows: [{ kg: 6, count: 1 }] }) === "6 kg x 2", "no bar lists the plate once per side")
+assert(formatDetailLoad({ barKg: 15, rows: [] }) === "15 kg 空槓", "bar without plates")
+assert(
+  formatDetailLoad({ barKg: 0, rows: [{ kg: 1.1, count: 2 }] }) === "( 1.1 kg + 1.1 kg ) x 2",
+  "a repeated plate is expanded with plus",
+)
+assert(formatDetailLoad({ barKg: 0, rows: [{ kg: 0, count: 2 }, { kg: 5, count: 0 }] }) === null, "empty load is omitted")
+assert(formatSetLine({ strength: "無", unit: null, reps: 12, repsUnit: "下" }, "other") === "12 下", "other with 無 shows reps only")
+assert(formatSetLine({ strength: "  ", unit: null, reps: 12, repsUnit: "秒" }, "other") === "12 秒", "blank other strength shows reps only")
+assert(formatSetLine({ strength: "無", unit: null, reps: 3, repsUnit: "分" }, "other") === "3 分", "minutes keep their suffix")
+assert(formatSetLine({ strength: "紅", unit: null, reps: 8, repsUnit: "下" }, "other") === "紅 × 8 下", "named other strength stays")
+assert(formatSetLine({ strength: "60", unit: "kg", reps: 5, repsUnit: "下" }, "weight") === "60 kg × 5 下", "weight lines keep the unit")
+assert(setVolumeKg({ strength: "20", unit: "kg", reps: 5, repsUnit: "分" }, "weight") === 0, "minutes are left out of volume")
+assert(asRepsUnit("分") === "分" && asRepsUnit("次") === "下", "only 下, 秒, and 分 survive")
 
 let seq = 0
 const id = () => `00000000-0000-4000-8000-${String(++seq).padStart(12, "0")}`
@@ -48,6 +70,27 @@ assert(fresh.exercises[0]?.name === "彈力帶輔助引體" && fresh.exercises[0
 assert(fresh.exercises.find((item) => item.name === "深蹲")?.kind === "weight", "squat is weight")
 assert(fresh.exercises.find((item) => item.name === "爬梯機")?.part === "full", "climber is full body")
 assert(fresh.bars.map((item) => item.kg).join() === "7,15,20", "default bars")
+const keptMinutes = normalizeLiftFile(
+  {
+    ...fresh,
+    sets: [
+      {
+        id: "m",
+        entryId: "e",
+        position: 0,
+        strength: "無",
+        unit: null,
+        reps: 3,
+        repsUnit: "分",
+        detail: null,
+      },
+    ],
+  },
+  id,
+)
+assert(!keptMinutes.changed && keptMinutes.file.sets[0]?.repsUnit === "分", "分 is not rewritten to 下")
+const parsedMinutes = readSetInputs([{ strength: "無", reps: 3, repsUnit: "分" }], "other")
+assert(parsedMinutes.ok && parsedMinutes.data[0]?.repsUnit === "分", "reading a set keeps 分")
 
 const replaced = normalizeLiftFile({ gearSeeded: true, moves: [{ name: "舊" }] }, id)
 assert(replaced.changed && replaced.file.exercises.length === DEFAULT_EXERCISES.length, "old draft file is replaced")
@@ -88,7 +131,9 @@ assert(beforeToday.log?.mode === "recent" && beforeToday.log.day === "2026-12-06
 assert(beforeToday.log.entries.length === 2, "that day shows every exercise")
 const prefill = beforeToday.previous[squat.id]
 assert(prefill?.length === 2 && prefill[0].strength === "60" && prefill[1].strength === "64.6", "prefill copies every set")
-assert(prefill[1].detail?.barKg === 20 && prefill[1].reps === 8, "prefill keeps the plate detail")
+assert(prefill[1].detail?.barKg === 20 && prefill[1].reps === 8 && prefill[1].repsUnit === "下", "prefill keeps the plate detail")
+const detailed = beforeToday.log.entries.find((entry) => entry.exerciseId === squat.id)?.sets.find((set) => set.detail)
+assert(detailed?.detailLine === "20 kg 空槓 + ( 10 kg + 10 kg + 2.3 kg ) x 2", "a saved detail renders under the set")
 
 log("2026-12-07", squat.id, [{ strength: "70", unit: "kg", reps: 3, detail: null }])
 const today = buildBoard(data, at("2026-12-07"))
@@ -184,6 +229,58 @@ if (!hungAgain.ok) throw new Error(hungAgain.detail)
 const hangChart = buildExerciseHistory(hungAgain.data, hang.data.exercises.find((item) => item.name === "正手懸吊")?.id ?? "", at("2026-12-07"))
 assert(hangChart?.chart.countAxis === "秒" && hangChart.chart.count.map((point) => point.value).join() === "30,40", "mostly seconds charts max seconds and skips rep-only sets")
 
+const minuteMove = addExercise(hungAgain.data, "平板支撐", "full", "other", at("2026-12-07"), id)
+if (!minuteMove.ok) throw new Error(minuteMove.detail)
+const plankId = minuteMove.data.exercises.find((item) => item.name === "平板支撐")?.id ?? ""
+const planked = recordEntry(
+  minuteMove.data,
+  plankId,
+  [
+    { strength: "無", unit: null, reps: 2, repsUnit: "分", detail: null },
+    { strength: "", unit: null, reps: 4, repsUnit: "分", detail: null },
+  ],
+  "2026-12-02",
+  at("2026-12-02"),
+  id,
+)
+if (!planked.ok) throw new Error(planked.detail)
+const plankChart = buildExerciseHistory(planked.data, plankId, at("2026-12-07"))
+assert(plankChart?.chart.countAxis === "分" && plankChart.chart.count[0]?.value === 4, "mostly minutes charts the longest minute set")
+assert(plankChart.sessions[0]?.lines.join(" | ") === "2 分 | 4 分", "minute sets omit empty strength")
+const tieRepsMove = addExercise(planked.data, "反向划船", "upper", "other", at("2026-12-07"), id)
+if (!tieRepsMove.ok) throw new Error(tieRepsMove.detail)
+const tieRepsId = tieRepsMove.data.exercises.find((item) => item.name === "反向划船")?.id ?? ""
+const tieDown = recordEntry(
+  tieRepsMove.data,
+  tieRepsId,
+  [
+    { strength: "無", unit: null, reps: 9, repsUnit: "下", detail: null },
+    { strength: "無", unit: null, reps: 50, repsUnit: "秒", detail: null },
+  ],
+  "2026-11-20",
+  at("2026-11-20"),
+  id,
+)
+if (!tieDown.ok) throw new Error(tieDown.detail)
+const tieDownChart = buildExerciseHistory(tieDown.data, tieRepsId, at("2026-12-07"))
+assert(tieDownChart?.chart.countAxis === "次", "a tie between 下 and 秒 charts reps")
+const tieSeconds = addExercise(tieDown.data, "側平板", "full", "other", at("2026-12-07"), id)
+if (!tieSeconds.ok) throw new Error(tieSeconds.detail)
+const sideId = tieSeconds.data.exercises.find((item) => item.name === "側平板")?.id ?? ""
+const sided = recordEntry(
+  tieSeconds.data,
+  sideId,
+  [
+    { strength: "無", unit: null, reps: 20, repsUnit: "秒", detail: null },
+    { strength: "無", unit: null, reps: 5, repsUnit: "分", detail: null },
+  ],
+  "2026-12-02",
+  at("2026-12-02"),
+  id,
+)
+if (!sided.ok) throw new Error(sided.detail)
+assert(buildExerciseHistory(sided.data, sideId, at("2026-12-07"))?.chart.countAxis === "秒", "a tie between 秒 and 分 charts seconds")
+
 const removed = deleteExercise(data, climber.id)
 if (!removed.ok) throw new Error(removed.detail)
 assert(!buildHistory(removed.data, at("2026-12-07")).days.some((day) => day.exercises.some((item) => item.name === "爬梯機")), "deleting an exercise drops its records")
@@ -254,7 +351,19 @@ async function apiChecks() {
     assert(futureRes.status === 400, "the API rejects a future date")
 
     const badUnit = await post({ date: "2020-01-04", exercise: "深蹲", sets: [{ strength: "20", unit: "kg", reps: 5, repsUnit: "次" }] })
-    assert(badUnit.status === 400, "repsUnit only accepts 下 or 秒")
+    assert(badUnit.status === 400, "repsUnit rejects anything except 下, 秒, and 分")
+    const minutes = await post({
+      date: "2020-01-05",
+      exercise: createdName,
+      sets: [{ strength: "無", unit: null, reps: 6, repsUnit: "分" }],
+    })
+    const minutesBody = (await minutes.json()) as { ids?: string[] }
+    assert(minutes.status === 201 && minutesBody.ids?.length === 1, "分 is accepted")
+    created.push(...(minutesBody.ids ?? []))
+    const minuteRead = await GET(new Request("http://local/api/training/log?from=2020-01-05&to=2020-01-05", { headers: auth }))
+    const minuteReadBody = (await minuteRead.json()) as { days: { entries: { volumeKg: number; sets: { repsUnit?: string }[] }[] }[] }
+    assert(minuteReadBody.days[0]?.entries[0]?.sets[0]?.repsUnit === "分", "read returns 分")
+    assert(minuteReadBody.days[0]?.entries[0]?.volumeKg === 0, "minute sets are left out of API volume")
     const timed = await post({ date: "2020-01-04", exercise: "農夫走路", sets: [{ strength: "16", unit: "kg", reps: 20, repsUnit: "秒" }] })
     const timedBody = (await timed.json()) as { ids?: string[] }
     assert(timed.status === 201 && timedBody.ids?.length === 1, "a timed set is stored")

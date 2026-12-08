@@ -10,7 +10,15 @@ export const KINDS = ["weight", "other"] as const
 export type BodyPart = (typeof PARTS)[number]
 export type Intensity = (typeof KINDS)[number]
 export type WeightUnit = "kg" | "lbs"
-export type RepsUnit = "下" | "秒"
+export type RepsUnit = "下" | "秒" | "分"
+
+export function asRepsUnit(value: unknown): RepsUnit {
+  return value === "秒" || value === "分" ? value : "下"
+}
+
+export function repsLabel(unit: RepsUnit | null | undefined): string {
+  return asRepsUnit(unit)
+}
 
 export const PART_LABEL: Record<BodyPart, string> = { upper: "上半身", lower: "下半身", full: "全身" }
 export const KIND_LABEL: Record<Intensity, string> = { weight: "重量", other: "其他" }
@@ -71,7 +79,7 @@ export function setVolumeKg(
   kind: Intensity,
 ): number {
   if (kind !== "weight" || set.reps == null) return 0
-  if (set.repsUnit === "秒") return 0
+  if (set.repsUnit === "秒" || set.repsUnit === "分") return 0
   const kg = weightKg(set.strength, set.unit)
   if (kg == null) return 0
   return kg * set.reps
@@ -96,17 +104,41 @@ export function detailFormula(detail: LiftDetail): string {
   return `${formatKg(detail.barKg)} + (${inner})×2 = ${formatKg(total)} kg`
 }
 
+/** Saved plate load under a set line. Null when there is nothing to show. */
+export function formatDetailLoad(detail: LiftDetail | null | undefined): string | null {
+  if (!detail) return null
+  const pieces: string[] = []
+  for (const row of detail.rows) {
+    if (!(row.count > 0) || !(row.kg > 0)) continue
+    const label = `${formatKg(row.kg)} kg`
+    for (let n = 0; n < row.count; n += 1) pieces.push(label)
+  }
+  if (detail.barKg > 0 && pieces.length === 0) return `${formatKg(detail.barKg)} kg 空槓`
+  if (pieces.length === 0) return null
+  const listed = pieces.length === 1 ? pieces[0] : `( ${pieces.join(" + ")} )`
+  const load = `${listed} x 2`
+  if (!(detail.barKg > 0)) return load
+  return `${formatKg(detail.barKg)} kg 空槓 + ${load}`
+}
+
 export function formatSetLine(
   set: { strength: string; unit: WeightUnit | null; reps: number | null; repsUnit?: RepsUnit | null },
   kind: Intensity,
 ): string {
   const text = set.strength.trim()
+  const unit = repsLabel(set.repsUnit)
+  if (kind === "other") {
+    const bare = text === "" || text === "無"
+    if (set.reps == null) return bare ? "—" : text
+    if (bare) return `${set.reps} ${unit}`
+    return `${text} × ${set.reps} ${unit}`
+  }
   let strength = text || "—"
-  if (kind === "weight" && text && parseAmount(text) != null && set.unit) {
+  if (text && parseAmount(text) != null && set.unit) {
     strength = `${text} ${set.unit === "lbs" ? "lbs" : "kg"}`
   }
   if (set.reps == null) return strength
-  return `${strength} × ${set.reps} ${set.repsUnit === "秒" ? "秒" : "下"}`
+  return `${strength} × ${set.reps} ${unit}`
 }
 
 export function formatLastStrength(
@@ -162,6 +194,7 @@ export type SetView = {
   repsUnit: RepsUnit
   detail: LiftDetail | null
   line: string
+  detailLine: string | null
 }
 export type EntryView = {
   id: string
@@ -230,7 +263,7 @@ export type ExerciseChart = {
   weight: ChartPoint[]
   volume: ChartPoint[]
   count: ChartPoint[]
-  countAxis: "次" | "秒"
+  countAxis: "次" | "秒" | "分"
 }
 export type ExerciseHistory = {
   exercise: ExerciseView
@@ -301,12 +334,13 @@ export function defaultLiftFile(newId: () => string): LiftFile {
 }
 
 function withRepsUnit(set: LiftSet): LiftSet {
-  return set.repsUnit === "秒" || set.repsUnit === "下" ? set : { ...set, repsUnit: "下" }
+  const repsUnit = asRepsUnit(set.repsUnit)
+  return set.repsUnit === repsUnit ? set : { ...set, repsUnit }
 }
 
 export function normalizeLiftFile(raw: unknown, newId: () => string): { file: LiftFile; changed: boolean } {
   if (!isLiftFile(raw)) return { file: defaultLiftFile(newId), changed: true }
-  const needsUnits = raw.sets.some((set) => set.repsUnit !== "下" && set.repsUnit !== "秒")
+  const needsUnits = raw.sets.some((set) => asRepsUnit(set.repsUnit) !== set.repsUnit)
   if (raw.seeded && !needsUnits) return { file: raw, changed: false }
   const next = structuredClone(raw)
   next.sets = next.sets.map(withRepsUnit)
@@ -371,14 +405,17 @@ function exerciseOf(data: LiftFile, id: string): Exercise | undefined {
 }
 
 function toSetView(set: LiftSet, kind: Intensity): SetView {
+  const repsUnit = asRepsUnit(set.repsUnit)
+  const view = { ...set, repsUnit }
   return {
     id: set.id,
     strength: set.strength,
     unit: set.unit,
     reps: set.reps,
-    repsUnit: set.repsUnit === "秒" ? "秒" : "下",
+    repsUnit,
     detail: set.detail,
-    line: formatSetLine(set, kind),
+    line: formatSetLine(view, kind),
+    detailLine: formatDetailLoad(set.detail),
   }
 }
 
@@ -387,7 +424,7 @@ function toDraft(set: LiftSet): DraftSet {
     strength: set.strength,
     unit: set.unit,
     reps: set.reps,
-    repsUnit: set.repsUnit === "秒" ? "秒" : "下",
+    repsUnit: asRepsUnit(set.repsUnit),
     detail: set.detail ? structuredClone(set.detail) : null,
   }
 }
@@ -529,18 +566,19 @@ export function buildHistory(data: LiftFile, now = new Date()): HistoryView {
   return { stats: { week, month }, days: historyDays, exercises }
 }
 
-function repsUnitOf(set: { repsUnit?: RepsUnit | null }): RepsUnit {
-  return set.repsUnit === "秒" ? "秒" : "下"
-}
-
-function mostlySeconds(sets: { repsUnit?: RepsUnit | null }[]): boolean {
+function majorityRepsUnit(sets: { repsUnit?: RepsUnit | null }[]): RepsUnit {
+  let down = 0
   let seconds = 0
-  let reps = 0
+  let minutes = 0
   for (const set of sets) {
-    if (repsUnitOf(set) === "秒") seconds += 1
-    else reps += 1
+    const unit = asRepsUnit(set.repsUnit)
+    if (unit === "秒") seconds += 1
+    else if (unit === "分") minutes += 1
+    else down += 1
   }
-  return seconds > reps
+  if (down >= seconds && down >= minutes) return "下"
+  if (seconds >= minutes) return "秒"
+  return "分"
 }
 
 function heaviest(sets: LiftSet[]): { kg: number; reps: number | null } | null {
@@ -560,7 +598,7 @@ function heaviest(sets: LiftSet[]): { kg: number; reps: number | null } | null {
 function maxCount(sets: LiftSet[], unit: RepsUnit): number | null {
   let best: number | null = null
   for (const set of sets) {
-    if (repsUnitOf(set) !== unit || set.reps == null) continue
+    if (asRepsUnit(set.repsUnit) !== unit || set.reps == null) continue
     if (best == null || set.reps > best) best = set.reps
   }
   return best
@@ -608,7 +646,7 @@ export function buildExerciseHistory(data: LiftFile, exerciseId: string, now = n
     })
   }
   const recent = sessions.slice(0, 20).reverse()
-  const seconds = mostlySeconds(sessions.flatMap((session) => session.sets))
+  const countUnit = majorityRepsUnit(sessions.flatMap((session) => session.sets))
   const weight =
     exercise.kind === "weight"
       ? markTies(
@@ -622,7 +660,6 @@ export function buildExerciseHistory(data: LiftFile, exerciseId: string, now = n
     exercise.kind === "weight"
       ? recent.map((session) => ({ day: session.day, label: session.label, value: session.volume }))
       : []
-  const countUnit: RepsUnit = seconds ? "秒" : "下"
   const count =
     exercise.kind === "other"
       ? recent.flatMap((session) => {
@@ -633,11 +670,11 @@ export function buildExerciseHistory(data: LiftFile, exerciseId: string, now = n
   return {
     exercise: { id: exercise.id, name: exercise.name, part: exercise.part, kind: exercise.kind },
     chart: {
-      toggle: exercise.kind === "weight" && !seconds,
+      toggle: exercise.kind === "weight" && countUnit === "下",
       weight,
       volume,
       count,
-      countAxis: seconds ? "秒" : "次",
+      countAxis: countUnit === "秒" ? "秒" : countUnit === "分" ? "分" : "次",
     },
     sessions: sessions.map((session) => ({
       day: session.day,
@@ -815,10 +852,10 @@ function readOneSet(value: unknown, kind: Intensity): LiftResult<SetInput> {
     reps = body.reps
   }
   if (reps != null && (reps < 0 || reps > 999)) return { ok: false, detail: "次數要是 0 到 999 的整數" }
-  if (body.repsUnit != null && body.repsUnit !== "下" && body.repsUnit !== "秒") {
-    return { ok: false, detail: "次數單位要是下或秒" }
+  if (body.repsUnit != null && body.repsUnit !== "下" && body.repsUnit !== "秒" && body.repsUnit !== "分") {
+    return { ok: false, detail: "次數單位要是下、秒或分" }
   }
-  const repsUnit: RepsUnit = body.repsUnit === "秒" ? "秒" : "下"
+  const repsUnit = asRepsUnit(body.repsUnit)
   let unit: WeightUnit | null = null
   if (kind === "weight") {
     unit = body.unit === "lbs" ? "lbs" : "kg"
@@ -891,7 +928,7 @@ function makeSet(id: string, entryId: string, position: number, input: SetInput)
     strength: input.strength,
     unit: input.unit,
     reps: input.reps,
-    repsUnit: input.repsUnit === "秒" ? "秒" : "下",
+    repsUnit: asRepsUnit(input.repsUnit),
     detail: input.detail ? structuredClone(input.detail) : null,
   }
 }
@@ -979,11 +1016,11 @@ function readAssistantSets(value: unknown): LiftResult<AssistantSet[]> {
       }
       reps = body.reps
     }
-    if (body.repsUnit != null && body.repsUnit !== "下" && body.repsUnit !== "秒") {
-      return { ok: false, detail: "次數單位要是下或秒" }
+    if (body.repsUnit != null && body.repsUnit !== "下" && body.repsUnit !== "秒" && body.repsUnit !== "分") {
+      return { ok: false, detail: "次數單位要是下、秒或分" }
     }
     const unit: WeightUnit | null = body.unit === "lbs" ? "lbs" : body.unit === "kg" ? "kg" : null
-    sets.push({ strength: body.strength.trim(), unit, reps, repsUnit: body.repsUnit === "秒" ? "秒" : "下" })
+    sets.push({ strength: body.strength.trim(), unit, reps, repsUnit: asRepsUnit(body.repsUnit) })
   }
   return { ok: true, data: sets }
 }
@@ -1024,7 +1061,7 @@ export function applyAssistantEntries(
       strength: set.strength,
       unit: matched.kind === "weight" ? (set.unit ?? "kg") : null,
       reps: set.reps,
-      repsUnit: set.repsUnit === "秒" ? "秒" : "下",
+      repsUnit: asRepsUnit(set.repsUnit),
       detail: null,
     }))
     const before = new Set(next.entries.map((entry) => entry.id))
@@ -1057,7 +1094,7 @@ export function buildAssistantLog(data: LiftFile, from: string, to: string): Ass
           strength: set.strength,
           unit: set.unit,
           reps: set.reps,
-          repsUnit: set.repsUnit === "秒" ? "秒" : "下",
+          repsUnit: asRepsUnit(set.repsUnit),
         })),
         volumeKg: exercise.kind === "weight" ? volumeKg : 0,
       })

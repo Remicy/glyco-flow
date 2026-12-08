@@ -396,7 +396,10 @@ function LogList({
             <>
               <ul className="set-lines">
                 {entry.sets.map((set) => (
-                  <li key={set.id}>{set.line}</li>
+                  <li key={set.id}>
+                    {set.line}
+                    {set.detailLine && <span className="set-detail">{set.detailLine}</span>}
+                  </li>
                 ))}
               </ul>
             </>

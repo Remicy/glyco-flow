@@ -152,7 +152,7 @@ export default function HistoryPage() {
                 key={exercise.id}
                 part={exercise.part}
                 title={exercise.name}
-                lines={exercise.lines}
+                sets={exercise.sets}
                 onEdit={() => setEdit({ id: exercise.id, name: exercise.name, kind: exercise.kind, sets: exercise.sets })}
                 onDelete={() => void remove(exercise.id)}
               />
@@ -218,14 +218,14 @@ function RecordCard({
   part,
   title,
   subtitle,
-  lines,
+  sets,
   onEdit,
   onDelete,
 }: {
   part: BodyPart
   title?: string
   subtitle?: string
-  lines: string[]
+  sets: { id: string; line: string; detailLine: string | null }[]
   onEdit: () => void
   onDelete: () => void
 }) {
@@ -259,8 +259,11 @@ function RecordCard({
         </div>
       </div>
       <ul className="set-lines">
-        {lines.map((line, index) => (
-          <li key={index}>{line}</li>
+        {sets.map((set) => (
+          <li key={set.id}>
+            {set.line}
+            {set.detailLine && <span className="set-detail">{set.detailLine}</span>}
+          </li>
         ))}
       </ul>
     </article>
@@ -316,7 +319,7 @@ function ExercisePopup({
                   key={entry.id}
                   part={history.exercise.part}
                   subtitle={session.label}
-                  lines={entry.lines}
+                  sets={entry.sets}
                   onEdit={() =>
                     onEdit({
                       id: entry.id,
@@ -364,7 +367,7 @@ function ChartBlock({ history }: { history: ExerciseHistory }) {
     )
   }
   if (chart.count.length === 0) return null
-  const caption = chart.countAxis === "秒" ? "最大秒數（秒）" : "最大次數（次）"
+  const caption = chart.countAxis === "秒" ? "最大秒數（秒）" : chart.countAxis === "分" ? "最大分鐘（分）" : "最大次數（次）"
   return <LiftChart points={chart.count} caption={caption} axis={chart.countAxis} />
 }
 
