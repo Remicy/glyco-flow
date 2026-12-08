@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { ArrowLeft, Check, Ellipsis, History, Plus, SquarePen, Trash2, X } from "lucide-react"
+import { ArrowLeft, Ellipsis, History, Plus, Save, SquarePen, Trash2, X } from "lucide-react"
 import { FavoriteStar } from "@/components/favorite-star"
 import { LiftChart } from "@/components/lift-chart"
 import { PageHeader } from "@/components/page-header"
@@ -726,7 +726,7 @@ function EditSheet({ target, onClose, onSaved }: { target: EditTarget; onClose: 
         )}
         <div className="sheet-actions icons">
           <button type="button" className="icon-act" aria-label="取消" title="取消" onClick={onClose}>
-            <X size={18} strokeWidth={1.8} />
+            <X size={20} strokeWidth={1.8} />
           </button>
           <button
             type="button"
@@ -736,7 +736,7 @@ function EditSheet({ target, onClose, onSaved }: { target: EditTarget; onClose: 
             disabled={busy || !ready}
             onClick={() => void save()}
           >
-            <Check size={18} strokeWidth={1.8} />
+            <Save size={20} strokeWidth={1.8} />
           </button>
         </div>
       </div>
@@ -811,10 +811,10 @@ function ExerciseMetaSheet({
         </label>
         <div className="sheet-actions icons">
           <button type="button" className="icon-act" aria-label="取消" title="取消" onClick={onClose}>
-            <X size={18} strokeWidth={1.8} />
+            <X size={20} strokeWidth={1.8} />
           </button>
           <button type="button" className="icon-act" aria-label={busy ? "寫入中" : "儲存"} title="儲存" disabled={busy} onClick={() => void save()}>
-            <Check size={18} strokeWidth={1.8} />
+            <Save size={20} strokeWidth={1.8} />
           </button>
         </div>
       </div>
@@ -1083,7 +1083,7 @@ function RecordSheet({
             )}
           </>
         )}
-        <div className="sheet-actions">
+        <div className="sheet-actions record-save">
           <button type="button" className="btn ghost" onClick={onClose}>
             取消
           </button>

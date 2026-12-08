@@ -105,8 +105,8 @@ export function SetEditor({
           onDelete={() => onChange(rows.filter((_, rowIndex) => rowIndex !== index))}
         />
       ))}
-      <button type="button" className="btn line" onClick={onAdd}>
-        加一組
+      <button type="button" className="btn add-set" onClick={onAdd}>
+        + 加一組
       </button>
     </div>
   )
@@ -191,21 +191,21 @@ function SetRow({
       </div>
       {kind === "weight" && (
         <>
-          <button
-            type="button"
-            className="btn line"
-            aria-expanded={row.detailOn}
-            onClick={() => {
-              if (row.detailOn) {
-                onChange({ ...row, detailOn: false })
-                return
-              }
-              const detail = row.detail.rows.length > 0 || row.detail.barKg > 0 ? row.detail : freshDetail(plates)
-              applyDetail(detail)
-            }}
-          >
+          <label className="detail-check">
+            <input
+              type="checkbox"
+              checked={row.detailOn}
+              onChange={(event) => {
+                if (!event.target.checked) {
+                  onChange({ ...row, detailOn: false })
+                  return
+                }
+                const detail = row.detail.rows.length > 0 || row.detail.barKg > 0 ? row.detail : freshDetail(plates)
+                applyDetail(detail)
+              }}
+            />
             詳細記錄
-          </button>
+          </label>
           {row.detailOn && (
             <div className="detail-panel">
               <p className="detail-label">空槓</p>

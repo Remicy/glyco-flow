@@ -388,6 +388,17 @@ a { color: inherit; }
   color: var(--text);
   border: 1px solid var(--line);
 }
+.btn.add-set {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 6px;
+  background: rgba(255, 176, 32, 0.16);
+  color: #ffe08a;
+  border: 1px solid rgba(255, 176, 32, 0.55);
+}
 
 .records { margin-top: 28px; }
 .records .empty { padding-top: 4px; }
@@ -681,6 +692,7 @@ a { color: inherit; }
 }
 
 .sheet-actions { display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; margin-top: 4px; }
+.sheet-actions.record-save { margin-top: 22px; }
 
 @keyframes rise {
   from { transform: translateY(16px); }
@@ -842,7 +854,30 @@ a { color: inherit; }
 .set-tools .btn { width: auto; min-height: 40px; padding: 0 16px; }
 
 .set-block { padding: 4px 0 8px; }
+.set-block + .set-block {
+  margin-top: 6px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+}
 .set-editor .btn.line { margin-top: 6px; }
+.detail-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  min-height: 32px;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.detail-check input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--liver);
+  cursor: pointer;
+}
 
 .set-line {
   display: grid;
@@ -887,16 +922,14 @@ a { color: inherit; }
 .log-list { margin-top: 22px; }
 
 .detail-panel {
-  margin: 8px 0 10px 6px;
-  padding: 12px;
-  border-radius: 14px;
-  background: rgba(62, 203, 255, 0.06);
-  border-left: 3px solid rgba(62, 203, 255, 0.45);
+  margin: 10px 0 4px;
+  padding: 0;
+  background: transparent;
+  border: 0;
 }
 .detail-panel:has(.plate-pick.custom) {
   margin-left: 0;
-  padding-left: 8px;
-  padding-right: 8px;
+  padding: 0;
 }
 .detail-label { color: var(--muted); font-size: 12px; font-weight: 700; margin: 2px 0 8px; }
 .chip-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
@@ -1126,7 +1159,16 @@ a { color: inherit; }
   cursor: pointer;
 }
 .backdrop.over { z-index: 40; }
-.sheet-actions.icons { display: flex; justify-content: flex-end; gap: 4px; }
+.sheet-actions.icons { display: flex; justify-content: flex-end; gap: 10px; }
+.sheet-actions.icons .icon-act {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+}
+.sheet-actions.icons .icon-act:hover { background: rgba(255, 255, 255, 0.16); color: var(--text); }
 .chart-toggle { margin: 10px 0; }
 
 .lift-chart { margin: 8px 0 16px; }
