@@ -724,13 +724,13 @@ function EditSheet({ target, onClose, onSaved }: { target: EditTarget; onClose: 
           />
           </>
         )}
-        <div className="sheet-actions icons">
-          <button type="button" className="icon-act" aria-label="取消" title="取消" onClick={onClose}>
+        <div className="sheet-actions icons set-save">
+          <button type="button" className="icon-act icon-round" aria-label="取消" title="取消" onClick={onClose}>
             <X size={20} strokeWidth={1.8} />
           </button>
           <button
             type="button"
-            className="icon-act"
+            className="icon-act icon-round"
             aria-label={busy ? "寫入中" : "儲存"}
             title="儲存"
             disabled={busy || !ready}
@@ -810,10 +810,10 @@ function ExerciseMetaSheet({
           </select>
         </label>
         <div className="sheet-actions icons">
-          <button type="button" className="icon-act" aria-label="取消" title="取消" onClick={onClose}>
+          <button type="button" className="icon-act icon-round" aria-label="取消" title="取消" onClick={onClose}>
             <X size={20} strokeWidth={1.8} />
           </button>
-          <button type="button" className="icon-act" aria-label={busy ? "寫入中" : "儲存"} title="儲存" disabled={busy} onClick={() => void save()}>
+          <button type="button" className="icon-act icon-round" aria-label={busy ? "寫入中" : "儲存"} title="儲存" disabled={busy} onClick={() => void save()}>
             <Save size={20} strokeWidth={1.8} />
           </button>
         </div>

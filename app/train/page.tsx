@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { Check, Dumbbell, Plus, SquarePen, Trash2, X } from "lucide-react"
+import { Dumbbell, Plus, Save, SquarePen, Trash2, X } from "lucide-react"
 import { FavoriteStar } from "@/components/favorite-star"
 import { PageHeader } from "@/components/page-header"
 import { SetEditor, copyRow, rowFrom, rowsToSets, type Row } from "@/components/set-editor"
@@ -425,18 +425,18 @@ function LogList({
                 }}
               />
               <div className="set-tools">
-                <button type="button" className="icon-act" aria-label="取消" title="取消" onClick={() => setEditing(null)}>
-                  <X size={18} strokeWidth={1.8} />
+                <button type="button" className="icon-act icon-round" aria-label="取消" title="取消" onClick={() => setEditing(null)}>
+                  <X size={20} strokeWidth={1.8} />
                 </button>
                 <button
                   type="button"
-                  className="icon-act"
+                  className="icon-act icon-round"
                   aria-label={busy ? "寫入中" : "儲存"}
                   title="儲存"
                   disabled={busy}
                   onClick={() => void save(entry)}
                 >
-                  <Check size={18} strokeWidth={1.8} />
+                  <Save size={20} strokeWidth={1.8} />
                 </button>
               </div>
             </>
