@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { ArrowLeft, Check, History, SquarePen, Trash2, X } from "lucide-react"
+import { ArrowLeft, Check, Ellipsis, History, SquarePen, Trash2, X } from "lucide-react"
 import { FavoriteStar } from "@/components/favorite-star"
 import { LiftChart } from "@/components/lift-chart"
 import { PageHeader } from "@/components/page-header"
@@ -157,26 +157,11 @@ export default function HistoryPage() {
               <div className="move-grid">
                 {history.exercises.map((exercise) => (
                   <article key={exercise.id} className={`move-card part-${exercise.part}`}>
-                    <div className="entry-actions move-tools">
-                      <button
-                        type="button"
-                        className="icon-act"
-                        aria-label={`修改${exercise.name}`}
-                        title="修改"
-                        onClick={() => setMeta(exercise)}
-                      >
-                        <SquarePen size={18} strokeWidth={1.8} />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-act"
-                        aria-label={`刪除${exercise.name}`}
-                        title="刪除"
-                        onClick={() => setDrop(exercise)}
-                      >
-                        <Trash2 size={18} strokeWidth={1.8} />
-                      </button>
-                    </div>
+                    <MoveMore
+                      name={exercise.name}
+                      onEdit={() => setMeta(exercise)}
+                      onDelete={() => setDrop(exercise)}
+                    />
                     <h3 className="move-title">
                       <FavoriteStar
                         name={exercise.name}
@@ -315,6 +300,93 @@ function StatCard({ title, stats }: { title: string; stats: HistoryView["stats"]
   )
 }
 
+function MoveMore({ name, onEdit, onDelete }: { name: string; onEdit: () => void; onDelete: () => void }) {
+  const [open, setOpen] = useState(false)
+  const [box, setBox] = useState<{ top: number; left: number } | null>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    function close(event: Event) {
+      if (event.target instanceof Node && rootRef.current?.contains(event.target)) return
+      setOpen(false)
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false)
+    }
+    document.addEventListener("pointerdown", close)
+    document.addEventListener("keydown", onKey)
+    document.addEventListener("scroll", close, true)
+    return () => {
+      document.removeEventListener("pointerdown", close)
+      document.removeEventListener("keydown", onKey)
+      document.removeEventListener("scroll", close, true)
+    }
+  }, [open])
+
+  function placeMenu() {
+    const button = rootRef.current?.querySelector("button")
+    if (!button) return
+    const rect = button.getBoundingClientRect()
+    const width = 128
+    const height = 96
+    const margin = 8
+    const bottomLimit = window.innerHeight - 72
+    let left = rect.right - width
+    left = Math.max(margin, Math.min(left, window.innerWidth - width - margin))
+    let top = rect.bottom + 6
+    if (top + height > bottomLimit) top = Math.max(margin, rect.top - height - 6)
+    setBox({ top, left })
+  }
+
+  return (
+    <div className="move-tools" ref={rootRef}>
+      <button
+        type="button"
+        className="move-more"
+        aria-label="更多"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => {
+          if (open) {
+            setOpen(false)
+            return
+          }
+          placeMenu()
+          setOpen(true)
+        }}
+      >
+        <Ellipsis size={18} strokeWidth={2.2} />
+      </button>
+      {open && box && (
+        <div className="move-menu" role="menu" style={{ top: box.top, left: box.left }}>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false)
+              onEdit()
+            }}
+          >
+            編輯
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="danger"
+            onClick={() => {
+              setOpen(false)
+              onDelete()
+            }}
+          >
+            刪除
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function RecordCard({
   part,
   title,
@@ -340,11 +412,7 @@ function RecordCard({
     <article className={`history-card part-${part}`}>
       <div className="lift-head">
         <div>
-          {subtitle && (
-            <p className="gear-title">
-              {!title && <FavoriteStar name={starName} on={favorite} onToggle={onFavorite} />}{subtitle}
-            </p>
-          )}
+          {subtitle && <p className="gear-title">{subtitle}</p>}
           {title && (
             <h3>
               <FavoriteStar name={starName} on={favorite} onToggle={onFavorite} />{title}
