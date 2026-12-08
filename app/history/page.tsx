@@ -14,6 +14,7 @@ import {
   PART_LABEL,
   PARTS,
   formatVolume,
+  pickPreviousSets,
   taipeiToday,
   type BodyPart,
   type Catalog,
@@ -821,6 +822,14 @@ function ExerciseMetaSheet({
   )
 }
 
+function rowsFromSets(sets: SetView[] | null, plates: { kg: number }[], nextKey: () => string): Row[] {
+  if (!sets || sets.length === 0) return [rowFrom(null, plates, nextKey())]
+  return sets.map((set) => {
+    const row = rowFrom(set, plates, nextKey())
+    return set.detail ? { ...row, detailOn: true } : row
+  })
+}
+
 function RecordSheet({
   exercise,
   day,
@@ -849,25 +858,54 @@ function RecordSheet({
   const [busy, setBusy] = useState(false)
   const [ready, setReady] = useState(false)
   const keys = useRef(0)
+  const whenRef = useRef(when)
+  const fillToken = useRef(0)
+  whenRef.current = when
 
   function nextKey() {
     keys.current += 1
     return `add-${keys.current}`
   }
 
+  async function fillRows(exerciseId: string, plateList: { kg: number }[]) {
+    const token = ++fillToken.current
+    const history = await api<ExerciseHistory>(`/api/training/exercises/${exerciseId}/history`)
+    if (token !== fillToken.current) return
+    const sets = pickPreviousSets(
+      history.sessions.map((session) => ({
+        day: session.day,
+        sets: session.entries.at(-1)?.sets ?? [],
+      })),
+      whenRef.current,
+    )
+    setRows(rowsFromSets(sets, plateList, nextKey))
+  }
+
   useEffect(() => {
+    let cancel = false
     api<Catalog>("/api/training/catalog")
-      .then((catalog) => {
+      .then(async (catalog) => {
+        if (cancel) return
         setBars(catalog.bars)
         setPlates(catalog.plates)
-        setRows([rowFrom(null, catalog.plates, nextKey())])
-        setReady(true)
+        if (exercise?.id) {
+          await fillRows(exercise.id, catalog.plates)
+        } else {
+          setRows([rowFrom(null, catalog.plates, nextKey())])
+        }
+        if (!cancel) setReady(true)
       })
       .catch((err: unknown) => {
-        if (err instanceof ApiError && err.status === 401) return
+        if (cancel || (err instanceof ApiError && err.status === 401)) return
         setError(err instanceof ApiError ? err.detail : "讀不到槓片清單")
       })
-  }, [])
+    return () => {
+      cancel = true
+      fillToken.current += 1
+    }
+    // The sheet opens with one exercise, or none until the dropdown changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exercise?.id])
 
   const chosen = exercise ?? options.find((item) => item.id === pick) ?? null
 
@@ -875,10 +913,14 @@ function RecordSheet({
     setPick(value)
     setError(null)
     if (!value || value === "new") {
+      fillToken.current += 1
       setRows([])
       return
     }
-    setRows([rowFrom(null, plates, nextKey())])
+    fillRows(value, plates).catch((err: unknown) => {
+      if (err instanceof ApiError && err.status === 401) return
+      setError(err instanceof ApiError ? err.detail : "讀不到上一筆紀錄")
+    })
   }
 
   async function createMove() {
@@ -963,7 +1005,14 @@ function RecordSheet({
                       return
                     }
                     setError(null)
+                    whenRef.current = value
                     setWhen(value)
+                    if (exercise) {
+                      fillRows(exercise.id, plates).catch((err: unknown) => {
+                        if (err instanceof ApiError && err.status === 401) return
+                        setError(err instanceof ApiError ? err.detail : "讀不到上一筆紀錄")
+                      })
+                    }
                   }}
                 />
               </label>

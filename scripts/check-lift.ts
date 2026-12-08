@@ -15,6 +15,7 @@ import {
   formatDetailLoad,
   formatLastStrength,
   formatSetLine,
+  pickPreviousSets,
   normalizeLiftFile,
   parseAmount,
   readSetInputs,
@@ -67,6 +68,10 @@ assert(formatLastStrength({ strength: "彈力帶", unit: null, reps: 2, repsUnit
 assert(formatLastStrength({ strength: "無", unit: null, reps: 12, repsUnit: "下" }, "other") === "12 下", "other last line drops 無")
 assert(formatLastStrength({ strength: "  ", unit: null, reps: 12, repsUnit: "下" }, "other") === "12 下", "other last line drops a blank strength")
 assert(formatLastStrength({ strength: "48", unit: "kg", reps: 10, repsUnit: "下" }, "weight") === "48 kg · 10 下", "weight last line joins reps with a dot")
+assert(pickPreviousSets([{ day: "2026-06-02", sets: ["later"] }, { day: "2026-06-01", sets: ["earlier"] }], "2026-06-02")?.[0] === "earlier", "previous prefers the latest day before the record")
+assert(pickPreviousSets([{ day: "2026-06-02", sets: ["same"] }], "2026-06-02")?.[0] === "same", "previous falls back to the latest entry")
+assert(pickPreviousSets([{ day: "2026-07-01", sets: ["after"] }], "2026-06-02")?.[0] === "after", "previous uses a later entry when nothing is earlier")
+assert(pickPreviousSets([{ day: "2026-06-01", sets: [] }], "2026-06-02") == null, "an exercise with no sets stays empty")
 assert(setVolumeKg({ strength: "20", unit: "kg", reps: 5, repsUnit: "分" }, "weight") === 0, "minutes are left out of volume")
 assert(asRepsUnit("分") === "分" && asRepsUnit("次") === "下", "only 下, 秒, and 分 survive")
 

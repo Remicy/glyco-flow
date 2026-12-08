@@ -494,6 +494,14 @@ export function buildBoard(data: LiftFile, now = new Date(), selected = taipeiTo
   }
 }
 
+export function pickPreviousSets<T>(entries: { day: string; sets: T[] }[], day: string): T[] | null {
+  const dated = entries
+    .filter((item) => item.sets.length > 0)
+    .sort((a, b) => b.day.localeCompare(a.day))
+  const earlier = dated.find((item) => item.day < day)
+  return (earlier ?? dated[0])?.sets ?? null
+}
+
 function lastDraft(data: LiftFile, exerciseId: string, today: string): DraftSet[] | null {
   const days = [...data.days].filter((item) => item.day <= today).sort((a, b) => b.day.localeCompare(a.day))
   for (const day of days) {
