@@ -134,6 +134,12 @@ assert(prefill?.length === 2 && prefill[0].strength === "60" && prefill[1].stren
 assert(prefill[1].detail?.barKg === 20 && prefill[1].reps === 8 && prefill[1].repsUnit === "下", "prefill keeps the plate detail")
 const detailed = beforeToday.log.entries.find((entry) => entry.exerciseId === squat.id)?.sets.find((set) => set.detail)
 assert(detailed?.detailLine === "20 kg 空槓 + ( 10 kg + 10 kg + 2.3 kg ) x 2", "a saved detail renders under the set")
+const detailCard = buildHistory(data, at("2026-12-06")).exercises.find((item) => item.id === squat.id)
+assert(
+  detailCard?.lastStrength === "64.6 kg" && detailCard.lastDetail === "20 kg 空槓 + ( 10 kg + 10 kg + 2.3 kg ) x 2",
+  "the move card uses the last set's plate load",
+)
+assert(buildHistory(data, at("2026-12-06")).exercises.find((item) => item.id === climber.id)?.lastDetail == null, "a set without detail adds nothing")
 
 log("2026-12-07", squat.id, [{ strength: "70", unit: "kg", reps: 3, detail: null }])
 const today = buildBoard(data, at("2026-12-07"))
@@ -154,7 +160,7 @@ assert(history.stats.week.sets.lower === 4 && history.stats.week.sets.full === 1
 assert(history.days[0]?.label === "今天" && history.days[0].count === 1, "training days are newest first")
 const squatCard = history.exercises.find((item) => item.id === squat.id)
 const climberCard = history.exercises.find((item) => item.id === climber.id)
-assert(squatCard?.lastDay === "2026-12-07" && squatCard.lastStrength === "70 kg", "last strength uses the latest set")
+assert(squatCard?.lastDay === "2026-12-07" && squatCard.lastStrength === "70 kg" && squatCard.lastDetail == null, "last strength uses the latest set")
 assert(climberCard && squatCard && history.exercises.indexOf(squatCard) < history.exercises.indexOf(climberCard), "newer training sorts first")
 
 const unused = addExercise(data, "還沒練", "upper", "other", at("2026-12-07"), id)

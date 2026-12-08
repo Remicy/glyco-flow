@@ -251,6 +251,7 @@ export type HistoryExercise = {
   lastDay: string | null
   lastLabel: string | null
   lastStrength: string | null
+  lastDetail: string | null
 }
 export type HistoryView = {
   stats: { week: WindowStats; month: WindowStats }
@@ -555,6 +556,7 @@ export function buildHistory(data: LiftFile, now = new Date()): HistoryView {
         lastDay: last?.day ?? null,
         lastLabel: last ? dayLabel(last.day, now) : null,
         lastStrength: last ? formatLastStrength(last.set, exercise.kind) : null,
+        lastDetail: last ? formatDetailLoad(last.set.detail) : null,
       }
     })
     .sort((a, b) => {

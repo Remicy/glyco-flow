@@ -130,6 +130,7 @@ export default function HistoryPage() {
                     <span className="part-label">{PART_LABEL[exercise.part]}</span>
                     <span>{exercise.lastLabel ?? "還沒練過"}</span>
                     <span className="move-num">{exercise.lastStrength ?? "—"}</span>
+                    {exercise.lastDetail && <span className="set-detail">{exercise.lastDetail}</span>}
                   </button>
                 ))}
               </div>

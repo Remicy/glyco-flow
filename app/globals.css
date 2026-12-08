@@ -995,6 +995,7 @@ a { color: inherit; }
 .move-card span { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
 .move-card .part-label { margin-top: 2px; }
 .move-card .move-num { color: #e7e2d6; font-weight: 650; font-variant-numeric: tabular-nums; }
+.move-card .set-detail { margin-top: 4px; font-weight: 500; line-height: 1.4; font-variant-numeric: tabular-nums; }
 
 .popup-page {
   position: fixed;
